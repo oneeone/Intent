@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: intent-server
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+intent:
+  mock-mode: ${INTENT_MOCK_MODE:true}
+  model-timeout-ms: ${INTENT_MODEL_TIMEOUT_MS:1500}
+
+logging:
+  pattern:
+    level: "%5p [requestId:%X{requestId:-none}]"

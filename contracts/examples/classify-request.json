@@ -1,0 +1,7 @@
+{
+  "eventId": "evt-demo-001",
+  "packageName": "com.example.delivery",
+  "title": "包裹状态更新",
+  "content": "您的包裹 [ORDER_ID] 已到达配送站",
+  "channelId": "delivery_status"
+}

@@ -1,0 +1,33 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local configuration
+local.properties
+.env
+.env.*
+!.env.example
+
+# Android / Gradle
+.gradle/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Java / Maven
+target/
+.m2/
+*.log
+
+# macOS / Windows
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Secrets and signing
+*.jks
+*.keystore
+secrets.properties
+service-account*.json

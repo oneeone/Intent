@@ -1,0 +1,12 @@
+{
+  "eventId": "evt-demo-001",
+  "notificationKey": "com.example.delivery|42",
+  "packageName": "com.example.delivery",
+  "channelId": "delivery_status",
+  "postedAtEpochMillis": 1764561600000,
+  "title": "包裹状态更新",
+  "content": "您的包裹已到达配送站",
+  "categoryHint": "LOGISTICS",
+  "sensitiveSignals": ["ORDER_ID"],
+  "hasOpenAction": true
+}

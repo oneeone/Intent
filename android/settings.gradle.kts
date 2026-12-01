@@ -1,0 +1,30 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "IntentAndroid"
+
+include(":app")
+include(":core:model")
+include(":core:rule")
+include(":core:safety")
+include(":core:notification")
+include(":core:system")
+include(":core:data")
+include(":core:network")
+include(":feature:onboarding")
+include(":feature:health")
+include(":feature:rules")
+include(":feature:inbox")

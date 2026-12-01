@@ -1,0 +1,212 @@
+openapi: 3.0.3
+info:
+  title: Intent API
+  version: 1.0.0
+  description: Intent 竞赛版端云契约。服务端只提供建议，设备动作由客户端本地裁决。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: 获取服务健康状态
+      responses:
+        "200":
+          description: 服务可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /api/v1/rules/compile:
+    post:
+      operationId: compileRule
+      summary: 将自然语言编译为待确认的规则草案
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompileRuleRequest"
+      responses:
+        "200":
+          description: 返回规则草案，不会直接保存或执行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleDraftResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/v1/notifications/classify:
+    post:
+      operationId: classifyNotification
+      summary: 对脱敏后的疑难通知给出分类建议
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClassifyNotificationRequest"
+      responses:
+        "200":
+          description: 返回受约束的分类候选
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassificationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+components:
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+  responses:
+    BadRequest:
+      description: 请求无效
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, service, version, mockMode]
+      properties:
+        status:
+          type: string
+          enum: [UP, DEGRADED]
+        service:
+          type: string
+        version:
+          type: string
+        mockMode:
+          type: boolean
+    CompileRuleRequest:
+      type: object
+      required: [text, locale]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 用户输入的规则描述，不得包含未脱敏敏感数据。
+        locale:
+          type: string
+          example: zh-CN
+    RuleDraftResponse:
+      type: object
+      required: [requestId, draft, warnings]
+      properties:
+        requestId:
+          type: string
+        draft:
+          $ref: "#/components/schemas/RuleDraft"
+        warnings:
+          type: array
+          items:
+            type: string
+    RuleDraft:
+      type: object
+      required: [name, action, priority, confidence, requiresConfirmation]
+      properties:
+        name:
+          type: string
+          maxLength: 80
+        packageNames:
+          type: array
+          items:
+            type: string
+        keywords:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 40
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationCategory"
+        action:
+          $ref: "#/components/schemas/DecisionAction"
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 100
+        confidence:
+          $ref: "#/components/schemas/ConfidenceLevel"
+        requiresConfirmation:
+          type: boolean
+    ClassifyNotificationRequest:
+      type: object
+      required: [eventId, packageName, title, content]
+      properties:
+        eventId:
+          type: string
+          maxLength: 64
+        packageName:
+          type: string
+          maxLength: 200
+        title:
+          type: string
+          maxLength: 120
+          description: 必须先在端侧脱敏。
+        content:
+          type: string
+          maxLength: 500
+          description: 必须先在端侧脱敏。
+        channelId:
+          type: string
+          maxLength: 100
+    ClassificationResponse:
+      type: object
+      required: [requestId, category, risk, confidence, suggestedAction, reasonCode]
+      properties:
+        requestId:
+          type: string
+        category:
+          $ref: "#/components/schemas/NotificationCategory"
+        risk:
+          $ref: "#/components/schemas/RiskLevel"
+        confidence:
+          $ref: "#/components/schemas/ConfidenceLevel"
+        suggestedAction:
+          $ref: "#/components/schemas/DecisionAction"
+        reasonCode:
+          type: string
+          enum: [OTP_PROTECTED, FINANCE_PROTECTED, HUMAN_MESSAGE, LOGISTICS, PROMOTION, UNKNOWN_PROTECTED]
+    NotificationCategory:
+      type: string
+      enum: [OTP, FINANCE, HUMAN_MESSAGE, LOGISTICS, PROMOTION, SYSTEM, UNKNOWN]
+    DecisionAction:
+      type: string
+      enum: [PROTECT, ALERT, SILENCE, ARCHIVE, DEFER]
+    RiskLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL]
+    ConfidenceLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH]
+    ApiError:
+      type: object
+      required: [requestId, code, message]
+      properties:
+        requestId:
+          type: string
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, UNSUPPORTED_INPUT, RATE_LIMITED, SERVICE_UNAVAILABLE, INTERNAL_ERROR]
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: string

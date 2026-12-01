@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://intent.example/schemas/notification-envelope.schema.json",
+  "title": "NotificationEnvelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "notificationKey", "packageName", "postedAtEpochMillis", "title", "content", "categoryHint", "sensitiveSignals"],
+  "properties": {
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "notificationKey": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "packageName": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "channelId": { "type": ["string", "null"], "maxLength": 100 },
+    "postedAtEpochMillis": { "type": "integer", "minimum": 0 },
+    "title": { "type": "string", "maxLength": 120 },
+    "content": { "type": "string", "maxLength": 1000 },
+    "categoryHint": {
+      "type": "string",
+      "enum": ["OTP", "FINANCE", "HUMAN_MESSAGE", "LOGISTICS", "PROMOTION", "SYSTEM", "UNKNOWN"]
+    },
+    "sensitiveSignals": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "enum": ["OTP", "PHONE", "ID_CARD", "BANK_CARD", "ORDER_ID", "AMOUNT", "ADDRESS", "PERSON_NAME"] }
+    },
+    "hasOpenAction": { "type": "boolean", "default": false }
+  }
+}

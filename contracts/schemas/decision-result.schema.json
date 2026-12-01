@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://intent.example/schemas/decision-result.schema.json",
+  "title": "DecisionResult",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "action", "source", "risk", "confidence", "reasonCode", "decidedAtEpochMillis"],
+  "properties": {
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "action": { "type": "string", "enum": ["PROTECT", "ALERT", "SILENCE", "ARCHIVE", "DEFER"] },
+    "source": { "type": "string", "enum": ["SAFETY_POLICY", "LOCAL_RULE", "CLOUD_SUGGESTION", "DEFAULT_POLICY"] },
+    "risk": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+    "confidence": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+    "reasonCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "matchedRuleId": { "type": ["string", "null"], "maxLength": 64 },
+    "decidedAtEpochMillis": { "type": "integer", "minimum": 0 },
+    "latencyMillis": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "code": "OK",
+  "message": "成功",
+  "requestId": "req-demo-004",
+  "data": {
+    "token": "<jwt>",
+    "tokenType": "Bearer",
+    "expiresIn": 3600,
+    "username": "alice",
+    "role": "USER"
+  },
+  "retryable": false,
+  "schemaVersion": "1.0"
+}

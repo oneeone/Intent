@@ -1,6 +1,5 @@
 package com.oneeone.intent.service;
 
-import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -30,7 +29,6 @@ public class RuleCompilationService {
         );
 
         return new RuleDraftResponse(
-                currentRequestId(),
                 draft,
                 List.of("当前为确定性 Mock 结果，保存前必须由用户确认")
         );
@@ -58,9 +56,5 @@ public class RuleCompilationService {
             if (text.contains(candidate)) return true;
         }
         return false;
-    }
-
-    private String currentRequestId() {
-        return MDC.get("requestId");
     }
 }

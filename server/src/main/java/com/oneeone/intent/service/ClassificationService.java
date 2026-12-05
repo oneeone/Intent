@@ -1,6 +1,5 @@
 package com.oneeone.intent.service;
 
-import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -40,7 +39,7 @@ public class ClassificationService {
             DecisionAction action,
             String reasonCode
     ) {
-        return new ClassificationResponse(MDC.get("requestId"), category, risk, confidence, action, reasonCode);
+        return new ClassificationResponse(category, risk, confidence, action, reasonCode);
     }
 
     private boolean containsAny(String text, String... candidates) {

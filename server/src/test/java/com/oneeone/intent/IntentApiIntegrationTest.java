@@ -25,8 +25,10 @@ class IntentApiIntegrationTest {
         mockMvc.perform(get("/api/v1/health"))
                 .andExpect(status().isOk())
                 .andExpect(header().exists("X-Request-Id"))
-                .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.mockMode").value(true));
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.status").value("UP"))
+                .andExpect(jsonPath("$.data.mockMode").value(true))
+                .andExpect(jsonPath("$.schemaVersion").value("1.0"));
     }
 
     @Test
@@ -45,9 +47,11 @@ class IntentApiIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Request-Id", "test-request"))
-                .andExpect(jsonPath("$.category").value("OTP"))
-                .andExpect(jsonPath("$.risk").value("HIGH"))
-                .andExpect(jsonPath("$.suggestedAction").value("PROTECT"));
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.requestId").value("test-request"))
+                .andExpect(jsonPath("$.data.category").value("OTP"))
+                .andExpect(jsonPath("$.data.risk").value("HIGH"))
+                .andExpect(jsonPath("$.data.suggestedAction").value("PROTECT"));
     }
 
     @Test
@@ -58,6 +62,8 @@ class IntentApiIntegrationTest {
                         .content("{\"text\":\"\",\"locale\":\"zh-CN\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                .andExpect(jsonPath("$.requestId").isNotEmpty())
+                .andExpect(jsonPath("$.retryable").value(false))
+                .andExpect(jsonPath("$.details.text").isNotEmpty());
     }
 }

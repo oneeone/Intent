@@ -1,7 +1,8 @@
 package com.oneeone.intent.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.oneeone.intent.api.ApiModels.ApiError;
+import com.oneeone.intent.api.ApiResponse;
+import com.oneeone.intent.api.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
@@ -10,7 +11,6 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.Map;
 
 @Component
 public class RestAccessDeniedHandler implements AccessDeniedHandler {
@@ -26,11 +26,10 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
             HttpServletResponse response,
             AccessDeniedException accessDeniedException
     ) throws IOException {
-        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        ApiResponse<Void> body = ApiResponse.error(ErrorCode.FORBIDDEN, request.getHeader("X-Request-Id"));
+        response.setStatus(ErrorCode.FORBIDDEN.getHttpStatus().value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        objectMapper.writeValue(response.getWriter(),
-                new ApiError(request.getHeader("X-Request-Id"), "FORBIDDEN",
-                        "没有权限访问该资源", Map.of()));
+        objectMapper.writeValue(response.getWriter(), body);
     }
 }

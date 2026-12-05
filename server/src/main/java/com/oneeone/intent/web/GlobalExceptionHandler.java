@@ -1,5 +1,7 @@
 package com.oneeone.intent.web;
 
+import com.oneeone.intent.user.InvalidCredentialsException;
+import com.oneeone.intent.user.UserAlreadyExistsException;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,5 +28,27 @@ public class GlobalExceptionHandler {
                 details
         );
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    @ExceptionHandler(UserAlreadyExistsException.class)
+    public ResponseEntity<ApiError> userAlreadyExists(UserAlreadyExistsException exception) {
+        ApiError body = new ApiError(
+                MDC.get("requestId"),
+                "USER_ALREADY_EXISTS",
+                exception.getMessage(),
+                null
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ResponseEntity<ApiError> invalidCredentials(InvalidCredentialsException exception) {
+        ApiError body = new ApiError(
+                MDC.get("requestId"),
+                "INVALID_CREDENTIALS",
+                exception.getMessage(),
+                null
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 }

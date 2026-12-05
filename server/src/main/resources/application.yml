@@ -3,6 +3,14 @@ spring:
     name: intent-server
   jackson:
     default-property-inclusion: non_null
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/intent}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
 
 server:
   port: ${PORT:8080}
@@ -19,6 +27,18 @@ management:
 intent:
   mock-mode: ${INTENT_MOCK_MODE:true}
   model-timeout-ms: ${INTENT_MODEL_TIMEOUT_MS:1500}
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:change-me-this-is-a-development-only-secret-key-please-rotate-123456}
+    expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  bootstrap:
+    admin:
+      username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}
+    demo:
+      username: ${BOOTSTRAP_DEMO_USERNAME:user}
+      password: ${BOOTSTRAP_DEMO_PASSWORD:user123}
 
 logging:
   pattern:

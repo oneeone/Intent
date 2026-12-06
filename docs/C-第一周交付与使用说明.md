@@ -23,6 +23,7 @@
 
 - 底部 4 tab：首页 / 规则 / 收纳箱 / 我的；二级页均带返回键，返回逻辑统一用 `popBackStack()`。
 - 启动页：Canvas 画 300° 弧旋转一周，中心衬线 `c` 只做透明度淡入，约 1.1s 后整层淡出、首页淡入；不再出现系统静态开屏图（`Theme.Intent`）。
+- 权限引导：不单独插首启页（按产品要求首启直达首页），权限用途与关闭方式放在「隐私协议」页和「运行状态」页，后者同时展示通知访问、监听连接、代理通道的可用性。
 
 **页面清单**
 
@@ -59,6 +60,23 @@
 - 通知详情「怕忘？」真实调用 `AlarmClock.ACTION_SET_ALARM` 起系统闹钟。
 - 头像：6 款预设（居中排列、无文字）或从相册选图（`GetContent` → 居中裁正方形 → 存 `files/avatar_<identity>.png`）。
 - 登录页隐私同意：左侧圆圈默认勾选，取消勾选后点登录提示「请先勾选同意隐私协议」。
+
+**界面测试**
+
+`app/src/androidTest/.../KeyScreensTest.kt`，4 条 Compose 用例，跑在模拟器上：
+
+| 用例 | 断言 |
+| --- | --- |
+| `completed_empty_shows_guidance` | 今日已处理空列表显示引导文案 |
+| `completed_with_records_shows_done_tag` | 有记录时显示标题、「已完成」与动作标签 |
+| `developer_screen_shows_preferences` | 开发者模式显示提醒偏好、消息倾向、接入 AI |
+| `login_empty_submit_warns_phone_length` | 登录页空提交提示「手机号需要 11 位」 |
+
+```powershell
+gradle -Dorg.gradle.java.installations.paths=$env:JAVA_HOME :app:connectedDebugAndroidTest
+```
+
+最近一次结果：`tests=4 failures=0 errors=0`，用时 6.8s。
 
 ---
 
@@ -214,7 +232,7 @@ adb shell monkey -p com.oneeone.intent -c android.intent.category.LAUNCHER 1
 
 ## 五、诚实缺口
 
-1. 没有 UI 自动化测试（Compose test / Espresso），只有人工截图验收；`core` 侧有 B、A 的单元测试。
+1. 界面测试目前 4 条，覆盖页面渲染与一处失败提示，尚未覆盖端到端流程（底部导航切换、左滑手势、登录后数据切换）；这些仍靠人工截图验收。
 2. 未在真机验证；所有结论限定 AOSP 模拟器。
 3. 记录与规则目前落在 SharedPreferences（C 侧自管），等 B 的 Room + `RuleRepository` 就绪后切过去；届时 Room 的 `RuleEntity` 需补 `timeWindow` 与 `exceptions`，否则换库会丢这两个字段（`RuleEngine.matches` 目前也尚未判断时间窗与例外）。
 4. 云端配线（`CloudGateway` 真实实现）未接，`classify` 未进主链路。

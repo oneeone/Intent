@@ -1,0 +1,105 @@
+package com.oneeone.intent.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.model.ConfidenceLevel
+import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.DecisionResult
+import com.oneeone.intent.model.DecisionSource
+import com.oneeone.intent.model.NotificationEnvelope
+import com.oneeone.intent.model.RiskLevel
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 关键页面的界面测试：用代码点界面并断言结果，替代纯人工点点点。
+ * 运行：./gradlew :app:connectedDebugAndroidTest（需要已启动的模拟器）
+ */
+@RunWith(AndroidJUnit4::class)
+class KeyScreensTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun completed_empty_shows_guidance() {
+        rule.setContent {
+            IntentTheme {
+                CompletedScreen(records = emptyList(), onBack = {})
+            }
+        }
+        rule.onNodeWithText("今日已处理").assertIsDisplayed()
+        rule.onNodeWithText("今天还没有处理过通知").assertIsDisplayed()
+        rule.onNodeWithText("在收纳箱里向左滑一条，就会记到这里").assertIsDisplayed()
+    }
+
+    @Test
+    fun completed_with_records_shows_done_tag() {
+        rule.setContent {
+            IntentTheme {
+                CompletedScreen(records = listOf(sampleRecord("包裹状态更新")), onBack = {})
+            }
+        }
+        rule.onNodeWithText("包裹状态更新").assertIsDisplayed()
+        rule.onNodeWithText("已完成").assertIsDisplayed()
+        rule.onNodeWithText("提醒").assertIsDisplayed()
+    }
+
+    @Test
+    fun developer_screen_shows_preferences() {
+        rule.setContent {
+            IntentTheme {
+                DeveloperScreen(
+                    rememberTime = "08:00",
+                    preferenceTone = "balanced",
+                    onSetRememberTime = {},
+                    onSetPreferenceTone = {},
+                    onBack = {},
+                )
+            }
+        }
+        rule.onNodeWithText("每天几点提醒").assertIsDisplayed()
+        rule.onNodeWithText("消息更倾向").assertIsDisplayed()
+        rule.onNodeWithText("只看重要的").assertIsDisplayed()
+        rule.onNodeWithText("接入 AI").assertIsDisplayed()
+    }
+
+    @Test
+    fun login_empty_submit_warns_phone_length() {
+        rule.setContent {
+            IntentTheme {
+                LoginScreen(onSubmit = {}, onBack = {}, onOpenPrivacy = {})
+            }
+        }
+        // 页面标题与按钮都叫「登录」，取最后一个（按钮）
+        rule.onAllNodesWithText("登录").onLast().performClick()
+        rule.onNodeWithText("手机号需要 11 位").assertIsDisplayed()
+    }
+
+    private fun sampleRecord(title: String): NotificationRecord = NotificationRecord(
+        envelope = NotificationEnvelope(
+            eventId = "event-$title",
+            notificationKey = "key-$title",
+            packageName = "com.demo.app",
+            postedAtEpochMillis = 1_700_000_000_000,
+            title = title,
+            content = "您的包裹已到达配送站",
+        ),
+        decision = DecisionResult(
+            eventId = "event-$title",
+            action = DecisionAction.ALERT,
+            source = DecisionSource.LOCAL_RULE,
+            risk = RiskLevel.LOW,
+            confidence = ConfidenceLevel.HIGH,
+            reasonCode = "LOCAL_RULE_MATCHED",
+            decidedAtEpochMillis = 1_700_000_000_000,
+        ),
+    )
+}

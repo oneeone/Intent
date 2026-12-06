@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
+import java.util.Map;
 
 public final class ApiModels {
     private ApiModels() {
@@ -35,7 +36,7 @@ public final class ApiModels {
     ) {
     }
 
-    public record RuleDraftResponse(RuleDraft draft, List<String> warnings) {
+    public record RuleDraftResponse(String requestId, RuleDraft draft, List<String> warnings) {
     }
 
     public record ClassifyNotificationRequest(
@@ -48,11 +49,15 @@ public final class ApiModels {
     }
 
     public record ClassificationResponse(
+            String requestId,
             NotificationCategory category,
             RiskLevel risk,
             ConfidenceLevel confidence,
             DecisionAction suggestedAction,
             String reasonCode
     ) {
+    }
+
+    public record ApiError(String requestId, String code, String message, Map<String, String> details) {
     }
 }

@@ -35,7 +35,7 @@ class RuleEngineTest {
 
     @Test
     fun `highest priority matching rule wins`() {
-        val result = RuleEngine { 100 }.decide(
+        val result = RuleEngine(clock = { 100 }, zoneId = zone).decide(
             envelope,
             listOf(
                 Rule("low", "低优先级", categories = setOf(NotificationCategory.LOGISTICS), action = DecisionAction.ARCHIVE, priority = 20),
@@ -50,7 +50,7 @@ class RuleEngineTest {
 
     @Test
     fun `no match defaults to protect`() {
-        val result = RuleEngine { 100 }.decide(envelope, emptyList())
+        val result = RuleEngine(clock = { 100 }, zoneId = zone).decide(envelope, emptyList())
 
         assertEquals(DecisionAction.PROTECT, result.action)
         assertEquals("NO_RULE_PROTECTED", result.reasonCode)

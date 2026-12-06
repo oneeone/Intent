@@ -84,9 +84,8 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                             selected = selected,
                             onClick = {
                                 navController.navigate(destination.route) {
-                                    popUpTo("home") { saveState = true }
+                                    popUpTo("home") { inclusive = false }
                                     launchSingleTop = true
-                                    restoreState = true
                                 }
                             },
                             icon = { Icon(destination.icon, contentDescription = destination.label) },

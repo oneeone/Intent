@@ -245,8 +245,8 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     records = records,
                     onOpenDetail = { index -> navController.navigate("inbox/detail/$index") },
                     onComplete = mainViewModel::completeRecord,
-                    onAdd = { account, content, action, custom ->
-                        mainViewModel.addManualRecord(account, content, action, custom)
+                    onAdd = { title, content, action, category, custom ->
+                        mainViewModel.addManualRecord(title, content, action, category, custom)
                     },
                 )
             }

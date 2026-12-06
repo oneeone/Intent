@@ -264,7 +264,7 @@ private fun ProfileHeader(
                             Spacer(Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Filled.Edit,
-                                contentDescription = "修改名字",
+                                contentDescription = "修改用户名字",
                                 tint = Color.White.copy(alpha = 0.7f),
                                 modifier = Modifier.size(13.dp),
                             )
@@ -431,13 +431,13 @@ private fun RenameDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
-        title = { Text("改个名字", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        title = { Text("用户名字", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
         text = {
             OutlinedTextField(
                 value = value,
                 onValueChange = { value = it.take(12) },
                 singleLine = true,
-                label = { Text("名字") },
+                placeholder = { Text("用户名字", color = TextSecondary) },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )

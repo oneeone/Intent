@@ -80,7 +80,7 @@ fun InboxScreen(
     records: List<NotificationRecord>,
     onOpenDetail: (Int) -> Unit,
     onComplete: (NotificationRecord) -> Unit,
-    onAdd: (String, String, DecisionAction?, String?) -> Unit = { _, _, _, _ -> },
+    onAdd: (String, String, DecisionAction, NotificationCategory, String?) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var filter by remember { mutableStateOf(InboxFilter.ALL) }
@@ -130,8 +130,8 @@ fun InboxScreen(
         if (showAddDialog) {
             AddRecordDialog(
                 onDismiss = { showAddDialog = false },
-                onConfirm = { account, content, action, custom ->
-                    onAdd(account, content, action, custom)
+                onConfirm = { title, content, action, category, custom ->
+                    onAdd(title, content, action, category, custom)
                     showAddDialog = false
                 },
             )
@@ -318,9 +318,9 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val pills = actionPills(record)
-                    Pill(text = pills.first, color = color)
-                    Pill(text = pills.second, color = TextSecondary)
+                    cardPills(record).forEachIndexed { index, text ->
+                        Pill(text = text, color = if (index == 0) color else TextSecondary)
+                    }
                 }
             }
         }
@@ -330,18 +330,13 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
 @Composable
 private fun AddRecordDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String, String, DecisionAction?, String?) -> Unit,
+    onConfirm: (String, String, DecisionAction, NotificationCategory, String?) -> Unit,
 ) {
-    var account by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
-    var action by remember { mutableStateOf<DecisionAction?>(DecisionAction.ARCHIVE) }
+    var action by remember { mutableStateOf(DecisionAction.ARCHIVE) }
+    var category by remember { mutableStateOf(NotificationCategory.SYSTEM) }
     var custom by remember { mutableStateOf("") }
-    val options = listOf(
-        DecisionAction.PROTECT to "保护",
-        DecisionAction.ALERT to "提醒",
-        DecisionAction.ARCHIVE to "收纳",
-        null to "其他",
-    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -352,10 +347,10 @@ private fun AddRecordDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    value = account,
-                    onValueChange = { account = it },
+                    value = title,
+                    onValueChange = { title = it },
                     singleLine = true,
-                    label = { Text("账户名字") },
+                    label = { Text("标题") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -367,25 +362,17 @@ private fun AddRecordDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { (value, label) ->
-                        FilterChip(
-                            label = label,
-                            selected = action == value,
-                            onClick = { action = value },
-                        )
-                    }
-                }
-                if (action == null) {
+                ChipRow(dialogActions, action) { action = it }
+                Spacer(Modifier.height(8.dp))
+                ChipRow(dialogCategories, category) { category = it }
+                if (category == NotificationCategory.SYSTEM) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = custom,
-                        onValueChange = { custom = it },
+                        onValueChange = { custom = it.take(12) },
                         singleLine = true,
                         label = { Text("自己写一个") },
+                        placeholder = { Text("写在卡片上的分类") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -393,8 +380,8 @@ private fun AddRecordDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(account, content, action, custom.takeIf { it.isNotBlank() }) },
-                enabled = account.isNotBlank() || content.isNotBlank(),
+                onClick = { onConfirm(title, content, action, category, custom.takeIf { it.isNotBlank() }) },
+                enabled = title.isNotBlank() || content.isNotBlank(),
             ) { Text("添加") }
         },
         dismissButton = {
@@ -403,8 +390,39 @@ private fun AddRecordDialog(
     )
 }
 
-internal fun categoryIcon(category: NotificationCategory): ImageVector = when (category) {
-    NotificationCategory.OTP -> Icons.Filled.Lock
+/** 一排横向可滚动的单选项，添加弹窗的两行标签共用。 */
+@Composable
+private fun <T> ChipRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (value, label) ->
+            FilterChip(
+                label = label,
+                selected = selected == value,
+                onClick = { onSelect(value) },
+            )
+        }
+    }
+}
+
+/** 第一行：这条通知怎么处理。 */
+private val dialogActions = listOf(
+    DecisionAction.PROTECT to "保护",
+    DecisionAction.ALERT to "提醒",
+    DecisionAction.ARCHIVE to "收纳",
+)
+
+/** 第二行：这条通知算什么类别；选「其他」可以自己写一个词。 */
+private val dialogCategories = listOf(
+    NotificationCategory.HUMAN_MESSAGE to "提醒",
+    NotificationCategory.LOGISTICS to "物流",
+    NotificationCategory.PROMOTION to "促销",
+    NotificationCategory.SYSTEM to "其他",
+)
+
+internal fun categoryIcon(category: NotificationCategory): ImageVector = when (category) {    NotificationCategory.OTP -> Icons.Filled.Lock
     NotificationCategory.FINANCE -> Icons.Filled.Email
     NotificationCategory.HUMAN_MESSAGE -> Icons.Filled.Face
     NotificationCategory.LOGISTICS -> Icons.Filled.LocationOn
@@ -467,13 +485,13 @@ internal fun appLabel(packageName: String): String = when {
     else -> packageName.substringAfterLast('.')
 }
 
-/** 手动添加时用户自己写的处理方式，显示成标签。 */
-private fun actionPills(record: NotificationRecord): Pair<String, String> {
+/** 卡片下沿的标签：手动添加时第一个就是用户自己写的词。 */
+private fun cardPills(record: NotificationRecord): List<String> {
     val code = record.decision.reasonCode
     return if (code.startsWith("MANUAL:")) {
-        code.removePrefix("MANUAL:").ifBlank { actionLabel(record.decision.action) } to "手动添加"
+        listOf(code.removePrefix("MANUAL:").ifBlank { actionLabel(record.decision.action) }, "手动添加")
     } else {
-        actionLabel(record.decision.action) to reasonLabel(code)
+        listOf(actionLabel(record.decision.action), reasonLabel(code))
     }
 }
 

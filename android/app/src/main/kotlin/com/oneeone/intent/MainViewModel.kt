@@ -318,12 +318,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addManualRecord(
         title: String,
         content: String,
-        action: DecisionAction? = null,
-        customLabel: String? = null,
+        action: DecisionAction = DecisionAction.ARCHIVE,
+        category: NotificationCategory = NotificationCategory.UNKNOWN,
+        customWord: String? = null,
     ) {
         val trimmedTitle = title.trim().ifBlank { "手动添加的通知" }
         val trimmedContent = content.trim()
-        val finalAction = action ?: DecisionAction.ARCHIVE
+        val word = customWord?.trim()?.takeIf { it.isNotEmpty() }
+        // 自己写了一个词：卡片上就显示这个词，落库仍按收纳算
+        val finalAction = if (word != null) DecisionAction.ARCHIVE else action
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val key = "manual-$now"
@@ -334,7 +337,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 postedAtEpochMillis = now,
                 title = trimmedTitle,
                 content = trimmedContent,
-                categoryHint = NotificationCategory.UNKNOWN,
+                categoryHint = category,
             )
             val manual = DecisionResult(
                 eventId = key,
@@ -342,7 +345,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 source = DecisionSource.LOCAL_RULE,
                 risk = RiskLevel.LOW,
                 confidence = ConfidenceLevel.HIGH,
-                reasonCode = if (!customLabel.isNullOrBlank()) "MANUAL:${customLabel.trim()}" else "MANUAL_ADD",
+                reasonCode = if (word != null) "MANUAL:$word" else "MANUAL_ADD",
                 matchedRuleId = null,
                 decidedAtEpochMillis = now,
             )

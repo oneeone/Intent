@@ -437,7 +437,6 @@ private fun RenameDialog(
                 value = value,
                 onValueChange = { value = it.take(12) },
                 singleLine = true,
-                placeholder = { Text("用户名字", color = TextSecondary) },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )

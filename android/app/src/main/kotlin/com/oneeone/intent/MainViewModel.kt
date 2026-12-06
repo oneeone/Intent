@@ -11,9 +11,13 @@ import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.model.AppRunState
+import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.DecisionResult
+import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.NotificationEnvelope
+import com.oneeone.intent.model.RiskLevel
 import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleDraft
 import com.oneeone.intent.network.CloudResult
@@ -310,22 +314,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 手动往收纳箱里加一条通知，走与真实通知相同的裁决链路。 */
-    fun addManualRecord(title: String, content: String, category: NotificationCategory) {
+    /** 手动往收纳箱里加一条通知：[action] 由用户直接指定，仍过一遍安全兜底。 */
+    fun addManualRecord(
+        title: String,
+        content: String,
+        action: DecisionAction? = null,
+        customLabel: String? = null,
+    ) {
         val trimmedTitle = title.trim().ifBlank { "手动添加的通知" }
         val trimmedContent = content.trim()
+        val finalAction = action ?: DecisionAction.ARCHIVE
         viewModelScope.launch {
             val now = System.currentTimeMillis()
+            val key = "manual-$now"
             val envelope = NotificationEnvelope(
-                eventId = "manual-$now",
-                notificationKey = "manual-$now",
+                eventId = key,
+                notificationKey = key,
                 packageName = "com.oneeone.intent.manual",
                 postedAtEpochMillis = now,
                 title = trimmedTitle,
                 content = trimmedContent,
-                categoryHint = category,
+                categoryHint = NotificationCategory.UNKNOWN,
             )
-            val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
+            val manual = DecisionResult(
+                eventId = key,
+                action = finalAction,
+                source = DecisionSource.LOCAL_RULE,
+                risk = RiskLevel.LOW,
+                confidence = ConfidenceLevel.HIGH,
+                reasonCode = if (!customLabel.isNullOrBlank()) "MANUAL:${customLabel.trim()}" else "MANUAL_ADD",
+                matchedRuleId = null,
+                decidedAtEpochMillis = now,
+            )
+            val decision = riskGuard.apply(envelope, manual)
             notificationRepository.save(NotificationRecord(envelope, decision))
         }
     }

@@ -80,7 +80,7 @@ fun InboxScreen(
     records: List<NotificationRecord>,
     onOpenDetail: (Int) -> Unit,
     onComplete: (NotificationRecord) -> Unit,
-    onAdd: (String, String, NotificationCategory) -> Unit = { _, _, _ -> },
+    onAdd: (String, String, DecisionAction?, String?) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var filter by remember { mutableStateOf(InboxFilter.ALL) }
@@ -130,8 +130,8 @@ fun InboxScreen(
         if (showAddDialog) {
             AddRecordDialog(
                 onDismiss = { showAddDialog = false },
-                onConfirm = { title, content, category ->
-                    onAdd(title, content, category)
+                onConfirm = { account, content, action, custom ->
+                    onAdd(account, content, action, custom)
                     showAddDialog = false
                 },
             )
@@ -318,8 +318,9 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(text = actionLabel(action), color = color)
-                    Pill(text = reasonLabel(record.decision.reasonCode), color = TextSecondary)
+                    val pills = actionPills(record)
+                    Pill(text = pills.first, color = color)
+                    Pill(text = pills.second, color = TextSecondary)
                 }
             }
         }
@@ -329,16 +330,17 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
 @Composable
 private fun AddRecordDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String, String, NotificationCategory) -> Unit,
+    onConfirm: (String, String, DecisionAction?, String?) -> Unit,
 ) {
-    var title by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(NotificationCategory.SYSTEM) }
+    var action by remember { mutableStateOf<DecisionAction?>(DecisionAction.ARCHIVE) }
+    var custom by remember { mutableStateOf("") }
     val options = listOf(
-        NotificationCategory.HUMAN_MESSAGE to "提醒",
-        NotificationCategory.LOGISTICS to "物流",
-        NotificationCategory.PROMOTION to "促销",
-        NotificationCategory.SYSTEM to "其他",
+        DecisionAction.PROTECT to "保护",
+        DecisionAction.ALERT to "提醒",
+        DecisionAction.ARCHIVE to "收纳",
+        null to "其他",
     )
 
     AlertDialog(
@@ -350,10 +352,10 @@ private fun AddRecordDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
+                    value = account,
+                    onValueChange = { account = it },
                     singleLine = true,
-                    label = { Text("标题") },
+                    label = { Text("账户名字") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -372,17 +374,27 @@ private fun AddRecordDialog(
                     options.forEach { (value, label) ->
                         FilterChip(
                             label = label,
-                            selected = category == value,
-                            onClick = { category = value },
+                            selected = action == value,
+                            onClick = { action = value },
                         )
                     }
+                }
+                if (action == null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = custom,
+                        onValueChange = { custom = it },
+                        singleLine = true,
+                        label = { Text("自己写一个") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(title, content, category) },
-                enabled = title.isNotBlank() || content.isNotBlank(),
+                onClick = { onConfirm(account, content, action, custom.takeIf { it.isNotBlank() }) },
+                enabled = account.isNotBlank() || content.isNotBlank(),
             ) { Text("添加") }
         },
         dismissButton = {
@@ -455,12 +467,26 @@ internal fun appLabel(packageName: String): String = when {
     else -> packageName.substringAfterLast('.')
 }
 
-internal fun reasonLabel(code: String): String = when (code) {
-    "LOCAL_RULE_MATCHED" -> "本地规则"
-    "HIGH_RISK" -> "高风险"
-    "LOW_CONFIDENCE" -> "把握不大"
-    "NO_RULE_MATCHED" -> "默认策略"
-    "SAFETY_GUARD" -> "安全保护"
-    "OTP_PROTECTED" -> "验证码保护"
-    else -> code
+/** 手动添加时用户自己写的处理方式，显示成标签。 */
+private fun actionPills(record: NotificationRecord): Pair<String, String> {
+    val code = record.decision.reasonCode
+    return if (code.startsWith("MANUAL:")) {
+        code.removePrefix("MANUAL:").ifBlank { actionLabel(record.decision.action) } to "手动添加"
+    } else {
+        actionLabel(record.decision.action) to reasonLabel(code)
+    }
+}
+
+internal fun reasonLabel(code: String): String = when {
+    code.startsWith("MANUAL:") -> code.removePrefix("MANUAL:")
+    else -> when (code) {
+        "LOCAL_RULE_MATCHED" -> "本地规则"
+        "HIGH_RISK" -> "高风险"
+        "LOW_CONFIDENCE" -> "把握不大"
+        "NO_RULE_MATCHED" -> "默认策略"
+        "SAFETY_GUARD" -> "安全保护"
+        "OTP_PROTECTED" -> "验证码保护"
+        "MANUAL_ADD" -> "手动添加"
+        else -> code
+    }
 }

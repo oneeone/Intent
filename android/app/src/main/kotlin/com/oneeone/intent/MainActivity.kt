@@ -27,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +116,18 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val cacheSizeMb by mainViewModel.cacheSizeMb.collectAsStateWithLifecycle()
     val feedbackSent by mainViewModel.feedbackSent.collectAsStateWithLifecycle()
     val correctedIds by mainViewModel.correctedIds.collectAsStateWithLifecycle()
+
+    // 仅调试：收到调试广播里的文字后，直接带进新建规则页（release 包不会注册这个广播）
+    val debugText by DebugInput.text.collectAsState()
+    var prefill by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(debugText) {
+        val incoming = debugText
+        if (!incoming.isNullOrBlank()) {
+            prefill = incoming
+            navController.navigate("rules/create") { launchSingleTop = true }
+            DebugInput.text.value = null
+        }
+    }
 
     // 每次打开都盖一层启动画面：c 转一圈后整层淡出，首页淡进来
     var showSplash by remember { mutableStateOf(true) }
@@ -220,6 +233,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     draft = draft,
                     compiling = compiling,
                     message = message,
+                    prefill = prefill,
                     onPropose = mainViewModel::proposeRule,
                     onSave = mainViewModel::saveDraft,
                     onDiscard = mainViewModel::discardDraft,
@@ -231,6 +245,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     records = records,
                     onOpenDetail = { index -> navController.navigate("inbox/detail/$index") },
                     onComplete = mainViewModel::completeRecord,
+                    onAdd = mainViewModel::addManualRecord,
                 )
             }
             composable(

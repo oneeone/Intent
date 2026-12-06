@@ -68,6 +68,7 @@ fun RuleCreateScreen(
     draft: RuleDraft?,
     compiling: Boolean,
     message: String?,
+    prefill: String? = null,
     onPropose: (String) -> Unit,
     onSave: (RuleDraft) -> Unit,
     onDiscard: () -> Unit,
@@ -77,6 +78,13 @@ fun RuleCreateScreen(
     var step by rememberSaveable { mutableIntStateOf(1) }
     var text by rememberSaveable { mutableStateOf("") }
     var savedName by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(prefill) {
+        if (!prefill.isNullOrBlank()) {
+            text = prefill
+            step = 1
+        }
+    }
 
     LaunchedEffect(draft) {
         if (draft != null) step = 2

@@ -29,10 +29,13 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,9 +80,11 @@ fun InboxScreen(
     records: List<NotificationRecord>,
     onOpenDetail: (Int) -> Unit,
     onComplete: (NotificationRecord) -> Unit,
+    onAdd: (String, String, NotificationCategory) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var filter by remember { mutableStateOf(InboxFilter.ALL) }
+    var showAddDialog by remember { mutableStateOf(false) }
 
     val filtered = when (filter) {
         InboxFilter.ALL -> records
@@ -110,6 +115,26 @@ fun InboxScreen(
             ) {
                 Text("共 ${records.size} 条", fontSize = 11.sp, color = TextSecondary)
             }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(BrandIndigo.copy(alpha = 0.10f), RoundedCornerShape(50))
+                    .clickable { showAddDialog = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("＋", fontSize = 15.sp, color = BrandIndigo, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        if (showAddDialog) {
+            AddRecordDialog(
+                onDismiss = { showAddDialog = false },
+                onConfirm = { title, content, category ->
+                    onAdd(title, content, category)
+                    showAddDialog = false
+                },
+            )
         }
 
         Row(
@@ -299,6 +324,71 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun AddRecordDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, NotificationCategory) -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var content by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(NotificationCategory.SYSTEM) }
+    val options = listOf(
+        NotificationCategory.HUMAN_MESSAGE to "提醒",
+        NotificationCategory.LOGISTICS to "物流",
+        NotificationCategory.PROMOTION to "促销",
+        NotificationCategory.SYSTEM to "其他",
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = {
+            Text("添加一条通知", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                    label = { Text("标题") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    minLines = 2,
+                    label = { Text("内容") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    options.forEach { (value, label) ->
+                        FilterChip(
+                            label = label,
+                            selected = category == value,
+                            onClick = { category = value },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(title, content, category) },
+                enabled = title.isNotBlank() || content.isNotBlank(),
+            ) { Text("添加") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 internal fun categoryIcon(category: NotificationCategory): ImageVector = when (category) {

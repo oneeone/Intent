@@ -13,6 +13,7 @@ import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.NotificationCategory
+import com.oneeone.intent.model.NotificationEnvelope
 import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleDraft
 import com.oneeone.intent.network.CloudResult
@@ -303,6 +304,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val envelope = FakeNotificationSource.create(
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
+            )
+            val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
+            notificationRepository.save(NotificationRecord(envelope, decision))
+        }
+    }
+
+    /** 手动往收纳箱里加一条通知，走与真实通知相同的裁决链路。 */
+    fun addManualRecord(title: String, content: String, category: NotificationCategory) {
+        val trimmedTitle = title.trim().ifBlank { "手动添加的通知" }
+        val trimmedContent = content.trim()
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val envelope = NotificationEnvelope(
+                eventId = "manual-$now",
+                notificationKey = "manual-$now",
+                packageName = "com.oneeone.intent.manual",
+                postedAtEpochMillis = now,
+                title = trimmedTitle,
+                content = trimmedContent,
+                categoryHint = category,
             )
             val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
             notificationRepository.save(NotificationRecord(envelope, decision))

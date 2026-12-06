@@ -2,6 +2,7 @@ package com.oneeone.intent.feature.health
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,15 +12,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -27,22 +35,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.HealthState
-import com.oneeone.intent.model.VerificationLevel
 
-private val BrandIndigo = Color(0xFF3B4BA8)
-private val BrandTeal = Color(0xFF0F9D82)
-private val AlertOrange = Color(0xFFE0602A)
-private val ProtectGreen = Color(0xFF118A72)
-private val TextPrimary = Color(0xFF1B1D2B)
-private val TextSecondary = Color(0xFF6B7086)
-private val DividerSoft = Color(0xFFE7E9F2)
-private val SurfaceSoft = Color(0xFFF4F5FA)
+
+private val BrandIndigo = Color(0xFF4A5BC4)
+private val BrandTeal = Color(0xFF0EA08A)
+private val AlertOrange = Color(0xFFE8642F)
+private val ProtectGreen = Color(0xFF0E9B7E)
+private val TextPrimary = Color(0xFF161826)
+private val TextSecondary = Color(0xFF7A8098)
+private val DividerSoft = Color(0xFFEBEDF5)
+private val SurfaceSoft = Color(0xFFF3F5FA)
 
 @Composable
 fun HealthScreen(
     healthState: HealthState,
     onToggleProtection: () -> Unit,
     onRefresh: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val running = healthState.appState == AppRunState.RUNNING || healthState.appState == AppRunState.DEGRADED
@@ -61,19 +70,37 @@ fun HealthScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Text("运行状态", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-            Spacer(Modifier.height(4.dp))
-            Text("系统能力逐项体检，缺失项会明确降级", fontSize = 13.sp, color = TextSecondary)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(1.dp, DividerSoft, CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("运行状态", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 20.dp, vertical = 6.dp)
                 .background(
                     Brush.linearGradient(
-                        if (running) listOf(Color(0xFF11A98C), Color(0xFF0C7F6A))
+                        if (running) listOf(Color(0xFF19B49B), Color(0xFF0A7A66))
                         else listOf(Color(0xFF7E86A0), Color(0xFF5A6076)),
                     ),
                     RoundedCornerShape(20.dp),
@@ -81,33 +108,17 @@ fun HealthScreen(
                 .padding(18.dp),
         ) {
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (running) "运行正常" else "已暂停",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                    )
-                    Spacer(Modifier.padding(horizontal = 6.dp))
-                    Box(
-                        modifier = Modifier
-                            .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                    ) {
-                        Text(healthState.appState.name, fontSize = 10.sp, color = Color.White)
-                    }
-                }
+                Text(
+                    if (running) "运行正常" else "已暂停",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "可用能力 $available / ${capabilities.size}",
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.9f),
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    verificationText(healthState.verificationLevel),
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.75f),
                 )
             }
         }
@@ -206,9 +217,4 @@ private fun CapabilityRow(label: String, available: Boolean) {
     }
 }
 
-private fun verificationText(level: VerificationLevel): String = when (level) {
-    VerificationLevel.FAKE_ONLY -> "验证等级：仅 Fake 模拟，未上真机"
-    VerificationLevel.EMULATOR_VERIFIED -> "验证等级：已在模拟器验证"
-    VerificationLevel.DEVICE_REQUIRED -> "验证等级：需要真机验证"
-    VerificationLevel.DEVICE_VERIFIED -> "验证等级：已在真机验证"
-}
+

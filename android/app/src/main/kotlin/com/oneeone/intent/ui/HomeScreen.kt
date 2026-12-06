@@ -1,6 +1,7 @@
 package com.oneeone.intent.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,17 +11,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -31,16 +44,21 @@ import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.HealthState
 import com.oneeone.intent.model.Rule
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
     healthState: HealthState,
     rules: List<Rule>,
     records: List<NotificationRecord>,
+    nickname: String?,
+    handledToday: Int,
     onToggleProtection: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenInbox: () -> Unit,
-    onOpenHealth: () -> Unit,
+    onOpenRecord: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val running = healthState.appState == AppRunState.RUNNING || healthState.appState == AppRunState.DEGRADED
@@ -55,200 +73,305 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
     ) {
         item {
-            PageHeader(title = "意图", subtitle = "本地完成裁决，云端只提供建议")
+            GreetingHeader()
         }
         item {
-            StatusCard(
-                running = running,
-                appState = healthState.appState,
-                limitations = healthState.limitations,
-                onToggle = onToggleProtection,
-            )
+            StatusCard(running = running, handled = handledToday, onToggle = onToggleProtection)
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            StatStrip(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 StatTile("$protectedCount", "保护", ProtectGreen, Modifier.weight(1f))
-                StatTile("$silentCount", "收纳", SilentSlate, Modifier.weight(1f))
+                StatDivider()
                 StatTile("$alertCount", "提醒", AlertOrange, Modifier.weight(1f))
+                StatDivider()
+                StatTile("$silentCount", "收纳", SilentSlate, Modifier.weight(1f))
             }
         }
+        item { SectionTitle(text = "规则") }
         item {
-            Panel(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("规则", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                    Text("$enabledRules / ${rules.size} 启用", fontSize = 13.sp, color = TextSecondary)
-                }
-                Spacer(Modifier.height(10.dp))
-                ThinProgress(
-                    value = if (rules.isEmpty()) 0f else enabledRules.toFloat() / rules.size,
-                    color = BrandIndigo,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = if (rules.isEmpty()) "还没有规则，去规则页新建一条" else "本地规则优先，命中安全策略时强制保护",
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "管理规则 →",
-                    fontSize = 13.sp,
-                    color = BrandIndigo,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable(onClick = onOpenRules),
-                )
-            }
-        }
-        item {
-            SectionTitle(
-                text = "最近收纳",
-                actionLabel = "全部",
-                onAction = onOpenInbox,
+            RulesOverview(
+                enabled = enabledRules,
+                total = rules.size,
+                onClick = onOpenRules,
+                modifier = Modifier.padding(horizontal = 20.dp),
             )
+        }
+        item {
+            SectionTitle(text = "最近收纳", actionLabel = "全部", onAction = onOpenInbox)
         }
         if (records.isEmpty()) {
-            item { EmptyBlock("暂无记录", "发送一条 Fake 通知后，裁决结果会出现在这里") }
+            item { EmptyBlock("暂无记录", "开启保护后，收到的通知会显示在这里") }
         } else {
-            items(records.take(3).size) { index ->
+            items(records.take(2).size) { index ->
                 val record = records[index]
-                RecordRow(record = record, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            }
-        }
-        item {
-            SectionTitle(text = "运行能力", actionLabel = "详情", onAction = onOpenHealth)
-        }
-        item {
-            Panel(modifier = Modifier.padding(horizontal = 20.dp)) {
-                CapabilityLine("监听连接", healthState.listenerConnected)
-                CapabilityLine("通知访问", healthState.notificationAccessGranted)
-                CapabilityLine("免打扰策略", healthState.policyAccessGranted)
-                CapabilityLine("代理提醒", healthState.proxyAlertAvailable)
+                RecordRow(
+                    record = record,
+                    onClick = { onOpenRecord(index) },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun StatusCard(
-    running: Boolean,
-    appState: AppRunState,
-    limitations: List<String>,
-    onToggle: () -> Unit,
-) {
+private fun GreetingHeader() {
+    val now = remember {
+        val cal = java.util.Calendar.getInstance()
+        Triple(
+            cal.get(java.util.Calendar.HOUR_OF_DAY),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH),
+        ) to (cal.get(java.util.Calendar.DAY_OF_WEEK))
+    }
+    val greeting = when (now.first.first) {
+        in 5..10 -> "早上好"
+        in 11..12 -> "中午好"
+        in 13..17 -> "下午好"
+        in 18..22 -> "晚上好"
+        else -> "夜深了"
+    }
+    val weekday = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")[
+        now.second - 1
+    ]
+    val dateText = "${now.first.second}月${now.first.third}日 $weekday"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text(
+                text = greeting,
+                fontSize = 13.sp,
+                color = TextSecondary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = dateText,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+                color = TextPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(running: Boolean, handled: Int, onToggle: () -> Unit) {
     val colors = if (running) {
-        listOf(Color(0xFF11A98C), Color(0xFF0C7F6A))
+        listOf(Color(0xFF19B49B), Color(0xFF0E9B7E), Color(0xFF0A7A66))
     } else {
-        listOf(Color(0xFF7E86A0), Color(0xFF5A6076))
+        listOf(Color(0xFF8B93AC), Color(0xFF6E7794), Color(0xFF565F79))
     }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(colors))
-            .padding(20.dp),
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(28.dp))
+            .drawBehind {
+                val radius = size.width * 0.52f
+                val center = Offset(size.width * 0.94f, size.height * 0.06f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+                val r2 = size.width * 0.32f
+                val c2 = Offset(size.width * 0.06f, size.height * 1.02f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                        center = c2,
+                        radius = r2,
+                    ),
+                    radius = r2,
+                    center = c2,
+                )
+            },
     ) {
-        Column {
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.9f)),
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = if (running) "保护中" else "已暂停",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-                Spacer(Modifier.size(10.dp))
-                Box(
-                    modifier = Modifier
-                        .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                        .size(44.dp)
+                        .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(appState.name, fontSize = 10.sp, color = Color.White)
+                    Icon(
+                        imageVector = if (running) Icons.Filled.Lock else Icons.Filled.Notifications,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = if (running) "保护中" else "已暂停",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (running) "重要提醒" else "不处理新通知",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.86f),
+                    )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (running) "重要通知会提醒，其余安静收纳" else "所有通知不会被处理",
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.9f),
-            )
-            if (limitations.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(limitations.first(), fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f))
-            }
             Spacer(Modifier.height(16.dp))
-            Box(
-                modifier = Modifier
-                    .background(Color.White, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = if (running) "暂停保护" else "开启保护",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (running) Color(0xFF0C7F6A) else Color(0xFF5A6076),
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.95f))
+                        .clickable(onClick = onToggle)
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        text = if (running) "关闭保护" else "开启保护",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (running) Color(0xFF0A7A66) else Color(0xFF565F79),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.15f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = "今日已处理 $handled 条",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CapabilityLine(label: String, available: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+private fun RulesOverview(
+    enabled: Int,
+    total: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CardSurface(
+        modifier = modifier.clickable(onClick = onClick),
+        padding = 16.dp,
     ) {
-        Text(label, fontSize = 13.sp, color = TextSecondary)
-        Pill(
-            text = if (available) "可用" else "不可用",
-            color = if (available) ProtectGreen else AlertOrange,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(icon = Icons.AutoMirrored.Filled.List, tint = BrandIndigo)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("我的规则", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = if (total == 0) "还没有规则，去添加一条" else "$enabled 条已启用 · 共 $total 条",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                )
+            }
+            Text(
+                text = if (total == 0) "0%" else "${(enabled * 100 / total)}%",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = BrandIndigo,
+            )
+            Spacer(Modifier.width(2.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        ThinProgress(
+            value = if (total == 0) 0f else enabled.toFloat() / total,
+            color = BrandIndigo,
         )
     }
 }
 
 @Composable
-private fun RecordRow(record: NotificationRecord, modifier: Modifier = Modifier) {
+private fun RecordRow(
+    record: NotificationRecord,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val action = record.decision.action
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(Color.White, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = record.envelope.title.ifBlank { "无标题通知" },
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = TextPrimary,
+    val color = actionColor(action)
+    CardSurface(modifier = modifier.clickable(onClick = onClick), corner = 18.dp, padding = 13.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(
+                icon = when (action) {
+                    DecisionAction.PROTECT -> Icons.Filled.CheckCircle
+                    DecisionAction.ALERT -> Icons.Filled.Notifications
+                    DecisionAction.ARCHIVE -> Icons.AutoMirrored.Filled.List
+                    DecisionAction.SILENCE -> Icons.Filled.Star
+                    DecisionAction.DEFER -> Icons.Filled.Star
+                },
+                tint = color,
+                size = 40.dp,
+                corner = 12.dp,
+                iconSize = 19.dp,
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = record.envelope.content.ifBlank { "无正文" },
-                fontSize = 12.sp,
-                color = TextSecondary,
-                maxLines = 1,
-            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = record.envelope.title.ifBlank { "无标题通知" },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = timeText(record.envelope.postedAtEpochMillis),
+                        fontSize = 10.sp,
+                        color = TextSecondary,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = record.envelope.content.ifBlank { "无正文" },
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Pill(text = actionLabel(action), color = color)
         }
-        Pill(text = actionLabel(action), color = actionColor(action))
     }
 }
+
+private fun timeText(epochMillis: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMillis))
+
+
+

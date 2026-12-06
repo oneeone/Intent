@@ -12,13 +12,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,10 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.RuleDraft
 
 private val BrandIndigo = Color(0xFF3B4BA8)
@@ -152,7 +162,7 @@ private fun StepOne(
     message: String?,
     onPropose: () -> Unit,
 ) {
-    Text("用一句话描述", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+    Text("规则设定", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
     Spacer(Modifier.height(6.dp))
     Text("说清楚什么通知、怎么处理，云端只负责生成草稿", fontSize = 13.sp, color = TextSecondary)
     Spacer(Modifier.height(18.dp))
@@ -191,7 +201,7 @@ private fun StepOne(
         colors = ButtonDefaults.buttonColors(containerColor = BrandIndigo),
         shape = RoundedCornerShape(14.dp),
     ) {
-        Text(if (compiling) "正在生成草稿…" else "生成草稿", fontSize = 15.sp)
+        Text(if (compiling) "正在生成…" else "生成", fontSize = 15.sp)
     }
 }
 
@@ -206,6 +216,11 @@ private fun StepTwo(
         return
     }
     var selectedAction by remember(draft) { mutableStateOf(draft.action) }
+    var selectedCategories by remember(draft) { mutableStateOf(draft.categories) }
+    var priorityText by remember(draft) {
+        mutableStateOf(draft.priority.coerceIn(0, 100).toString())
+    }
+    var showCategories by remember { mutableStateOf(false) }
 
     Text("确认草稿", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
     Spacer(Modifier.height(6.dp))
@@ -221,11 +236,63 @@ private fun StepTwo(
     ) {
         Text(draft.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
         Spacer(Modifier.height(10.dp))
-        DetailLine("分类", if (draft.categories.isEmpty()) "未指定" else draft.categories.joinToString { it.name })
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showCategories = true }
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("分类", fontSize = 12.sp, color = TextSecondary)
+            Text(
+                text = if (selectedCategories.isEmpty()) {
+                    "去选择"
+                } else {
+                    selectedCategories.joinToString(" / ") { categoryName(it) }
+                },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = BrandIndigo,
+            )
+        }
         DetailLine("关键词", if (draft.keywords.isEmpty()) "未指定" else draft.keywords.joinToString())
         DetailLine("应用", if (draft.packageNames.isEmpty()) "全部应用" else draft.packageNames.joinToString())
-        DetailLine("优先级", draft.priority.toString())
-        DetailLine("置信度", confidenceLabel(draft.confidence.name))
+        Spacer(Modifier.height(8.dp))
+        Text("优先级", fontSize = 12.sp, color = TextSecondary)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                value = priorityText,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(3)
+                    priorityText = if (digits.isEmpty()) {
+                        ""
+                    } else {
+                        digits.toInt().coerceAtMost(100).toString()
+                    }
+                },
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                ),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(80.dp),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFFF3F5FA), RoundedCornerShape(10.dp))
+                            .border(1.dp, DividerSoft, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { innerTextField() }
+                },
+            )
+            Spacer(Modifier.width(10.dp))
+            Text("0-100，数字越大优先级越高", fontSize = 11.sp, color = TextSecondary)
+        }
     }
 
     Spacer(Modifier.height(16.dp))
@@ -239,7 +306,15 @@ private fun StepTwo(
 
     Spacer(Modifier.height(20.dp))
     Button(
-        onClick = { onSave(draft.copy(action = selectedAction)) },
+        onClick = {
+            onSave(
+                draft.copy(
+                    action = selectedAction,
+                    categories = selectedCategories,
+                    priority = (priorityText.toIntOrNull() ?: draft.priority).coerceIn(0, 100),
+                ),
+            )
+        },
         modifier = Modifier.fillMaxWidth().height(48.dp),
         colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
         shape = RoundedCornerShape(14.dp),
@@ -250,6 +325,63 @@ private fun StepTwo(
     TextButton(onClick = onDiscard, modifier = Modifier.fillMaxWidth()) {
         Text("重新描述", fontSize = 13.sp, color = TextSecondary)
     }
+
+    if (showCategories) {
+        AlertDialog(
+            onDismissRequest = { showCategories = false },
+            title = { Text("选择分类", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    NotificationCategory.entries.forEach { category ->
+                        val checked = category in selectedCategories
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedCategories = if (checked) {
+                                        selectedCategories - category
+                                    } else {
+                                        selectedCategories + category
+                                    }
+                                }
+                                .padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = categoryName(category),
+                                modifier = Modifier.weight(1f),
+                                fontSize = 14.sp,
+                                color = TextPrimary,
+                            )
+                            if (checked) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = BrandIndigo,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCategories = false }) {
+                    Text("完成", color = BrandIndigo)
+                }
+            },
+        )
+    }
+}
+
+private fun categoryName(category: NotificationCategory): String = when (category) {
+    NotificationCategory.OTP -> "验证码"
+    NotificationCategory.FINANCE -> "金融"
+    NotificationCategory.HUMAN_MESSAGE -> "人发消息"
+    NotificationCategory.LOGISTICS -> "物流"
+    NotificationCategory.PROMOTION -> "促销"
+    NotificationCategory.SYSTEM -> "系统"
+    NotificationCategory.UNKNOWN -> "其他"
 }
 
 @Composable

@@ -1,0 +1,313 @@
+package com.oneeone.intent.feature.rules
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.NotificationCategory
+import com.oneeone.intent.model.Rule
+
+private val BrandIndigo = Color(0xFF3B4BA8)
+private val BrandTeal = Color(0xFF0F9D82)
+private val AlertOrange = Color(0xFFE0602A)
+private val ProtectGreen = Color(0xFF118A72)
+private val TextPrimary = Color(0xFF1B1D2B)
+private val TextSecondary = Color(0xFF6B7086)
+private val DividerSoft = Color(0xFFE7E9F2)
+private val FieldSoft = Color(0xFFF3F5FA)
+
+@Composable
+fun RuleEditScreen(
+    rule: Rule?,
+    onSave: (Rule) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (rule == null) {
+        Column(modifier = modifier.fillMaxSize().padding(20.dp)) {
+            TextButton(onClick = onBack) { Text("← 返回", fontSize = 14.sp, color = BrandIndigo) }
+            Spacer(Modifier.height(12.dp))
+            Text("规则不存在或已被删除", fontSize = 14.sp, color = TextSecondary)
+        }
+        return
+    }
+
+    var name by remember(rule.id) { mutableStateOf(rule.name) }
+    var keywordText by remember(rule.id) {
+        mutableStateOf(rule.keywords.joinToString("，"))
+    }
+    var categories by remember(rule.id) { mutableStateOf(rule.categories) }
+    var priorityText by remember(rule.id) { mutableStateOf(rule.priority.toString()) }
+    var action by remember(rule.id) { mutableStateOf(rule.action) }
+    var showCategories by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onBack) { Text("← 返回", fontSize = 14.sp, color = BrandIndigo) }
+            Spacer(Modifier.weight(1f))
+            Text("修改规则", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.padding(horizontal = 16.dp))
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Text("规则名称", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            EditField(
+                value = name,
+                onValueChange = { name = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "给这条规则起个名字",
+            )
+
+            Spacer(Modifier.height(14.dp))
+            Text("关键词", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            EditField(
+                value = keywordText,
+                onValueChange = { keywordText = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "多个关键词用逗号分开",
+            )
+
+            Spacer(Modifier.height(14.dp))
+            Text("分类", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FieldSoft, RoundedCornerShape(12.dp))
+                    .border(1.dp, DividerSoft, RoundedCornerShape(12.dp))
+                    .clickable { showCategories = true }
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (categories.isEmpty()) "未指定分类" else categories.joinToString(" / ") { categoryName(it) },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary,
+                )
+                Text("选择", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = BrandIndigo)
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text("优先级", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(
+                    value = priorityText,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(3)
+                        priorityText = if (digits.isEmpty()) "" else digits.toInt().coerceAtMost(100).toString()
+                    },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .background(FieldSoft, RoundedCornerShape(12.dp))
+                        .border(1.dp, DividerSoft, RoundedCornerShape(12.dp)),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { innerTextField() }
+                    },
+                )
+                Spacer(Modifier.size(10.dp))
+                Text("0-100，数字越大优先级越高", fontSize = 11.sp, color = TextSecondary)
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Text("处理方式", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionChip("保护", DecisionAction.PROTECT, ProtectGreen, action) { action = it }
+                ActionChip("提醒", DecisionAction.ALERT, AlertOrange, action) { action = it }
+                ActionChip("收纳", DecisionAction.ARCHIVE, BrandIndigo, action) { action = it }
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = {
+                    onSave(
+                        rule.copy(
+                            name = name.trim().ifBlank { rule.name },
+                            keywords = keywordText
+                                .split(',', '，')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .toSet(),
+                            categories = categories,
+                            priority = (priorityText.toIntOrNull() ?: rule.priority).coerceIn(0, 100),
+                            action = action,
+                        ),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("保存修改", fontSize = 15.sp)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (showCategories) {
+        AlertDialog(
+            onDismissRequest = { showCategories = false },
+            title = { Text("选择分类", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    NotificationCategory.entries.forEach { category ->
+                        val checked = category in categories
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    categories = if (checked) categories - category else categories + category
+                                }
+                                .padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = categoryName(category),
+                                modifier = Modifier.weight(1f),
+                                fontSize = 14.sp,
+                                color = TextPrimary,
+                            )
+                            if (checked) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = BrandIndigo,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCategories = false }) {
+                    Text("完成", color = BrandIndigo)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EditField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = TextPrimary),
+        modifier = modifier,
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier
+                    .background(FieldSoft, RoundedCornerShape(12.dp))
+                    .border(1.dp, DividerSoft, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+            ) {
+                if (value.isEmpty()) {
+                    Text(placeholder, fontSize = 15.sp, color = TextSecondary.copy(alpha = 0.6f))
+                }
+                innerTextField()
+            }
+        },
+    )
+}
+
+@Composable
+private fun ActionChip(
+    label: String,
+    value: DecisionAction,
+    color: Color,
+    current: DecisionAction,
+    onSelect: (DecisionAction) -> Unit,
+) {
+    val isSelected = current == value
+    Box(
+        modifier = Modifier
+            .background(if (isSelected) color else Color.White, RoundedCornerShape(12.dp))
+            .border(1.dp, if (isSelected) color else DividerSoft, RoundedCornerShape(12.dp))
+            .clickable { onSelect(value) }
+            .padding(horizontal = 26.dp, vertical = 11.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (isSelected) Color.White else TextPrimary,
+        )
+    }
+}
+
+private fun categoryName(category: NotificationCategory): String = when (category) {
+    NotificationCategory.OTP -> "验证码"
+    NotificationCategory.FINANCE -> "金融"
+    NotificationCategory.HUMAN_MESSAGE -> "人发消息"
+    NotificationCategory.LOGISTICS -> "物流"
+    NotificationCategory.PROMOTION -> "促销"
+    NotificationCategory.SYSTEM -> "系统"
+    NotificationCategory.UNKNOWN -> "其他"
+}

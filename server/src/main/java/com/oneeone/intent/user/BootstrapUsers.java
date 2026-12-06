@@ -44,6 +44,10 @@ public class BootstrapUsers implements ApplicationRunner {
     }
 
     private void createIfMissing(String username, String password, Role role) {
+        if (username == null || username.isBlank() || password == null || password.isBlank()) {
+            log.info("跳过内置 {} 账号创建：未显式提供用户名或密码（生产环境预期行为）", role);
+            return;
+        }
         if (userRepository.existsByUsername(username)) {
             return;
         }

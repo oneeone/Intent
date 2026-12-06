@@ -1,0 +1,19 @@
+# 生产环境配置：通过 SPRING_PROFILES_ACTIVE=prod 激活。
+# 安全密钥与账号必须通过环境变量显式提供，禁止使用开发默认值。
+app:
+  jwt:
+    # 无默认值：漏配 JWT_SECRET 会直接启动失败，避免使用公开占位密钥签发 Token。
+    secret: ${JWT_SECRET}
+    expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  bootstrap:
+    admin:
+      # 生产不提供默认账号；仅在显式设置时创建，否则跳过。
+      username: ${BOOTSTRAP_ADMIN_USERNAME:}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+    demo:
+      username: ${BOOTSTRAP_DEMO_USERNAME:}
+      password: ${BOOTSTRAP_DEMO_PASSWORD:}
+
+intent:
+  # 生产默认关闭确定性 Mock；接入真实模型后仍需显式确认。
+  mock-mode: ${INTENT_MOCK_MODE:false}

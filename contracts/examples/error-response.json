@@ -1,0 +1,10 @@
+{
+  "code": "VALIDATION_ERROR",
+  "message": "请求字段未通过校验",
+  "requestId": "req-demo-003",
+  "retryable": false,
+  "schemaVersion": "1.0",
+  "details": {
+    "text": "不能为空"
+  }
+}

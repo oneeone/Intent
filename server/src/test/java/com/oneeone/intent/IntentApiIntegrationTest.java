@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -24,11 +25,14 @@ class IntentApiIntegrationTest {
         mockMvc.perform(get("/api/v1/health"))
                 .andExpect(status().isOk())
                 .andExpect(header().exists("X-Request-Id"))
-                .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.mockMode").value(true));
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.status").value("UP"))
+                .andExpect(jsonPath("$.data.mockMode").value(true))
+                .andExpect(jsonPath("$.schemaVersion").value("1.0"));
     }
 
     @Test
+    @WithMockUser(roles = "USER")
     void otpClassificationAlwaysProtects() throws Exception {
         mockMvc.perform(post("/api/v1/notifications/classify")
                         .header("X-Request-Id", "test-request")
@@ -43,18 +47,23 @@ class IntentApiIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Request-Id", "test-request"))
-                .andExpect(jsonPath("$.category").value("OTP"))
-                .andExpect(jsonPath("$.risk").value("HIGH"))
-                .andExpect(jsonPath("$.suggestedAction").value("PROTECT"));
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.requestId").value("test-request"))
+                .andExpect(jsonPath("$.data.category").value("OTP"))
+                .andExpect(jsonPath("$.data.risk").value("HIGH"))
+                .andExpect(jsonPath("$.data.suggestedAction").value("PROTECT"));
     }
 
     @Test
+    @WithMockUser(roles = "USER")
     void invalidRequestUsesStableErrorShape() throws Exception {
         mockMvc.perform(post("/api/v1/rules/compile")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\":\"\",\"locale\":\"zh-CN\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                .andExpect(jsonPath("$.requestId").isNotEmpty())
+                .andExpect(jsonPath("$.retryable").value(false))
+                .andExpect(jsonPath("$.details.text").isNotEmpty());
     }
 }

@@ -3,8 +3,8 @@ package com.oneeone.intent.api;
 import com.oneeone.intent.service.ClassificationService;
 import com.oneeone.intent.service.RuleCompilationService;
 import jakarta.validation.Valid;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -31,19 +31,24 @@ public class IntentController {
     }
 
     @GetMapping("/health")
-    public HealthResponse health() {
-        return new HealthResponse("UP", "intent-server", "0.1.0", mockMode);
+    public ApiResponse<HealthResponse> health() {
+        HealthResponse health = new HealthResponse("UP", "intent-server", "0.1.0", mockMode);
+        return ApiResponse.ok(health, currentRequestId());
     }
 
     @PostMapping("/rules/compile")
-    public ResponseEntity<RuleDraftResponse> compileRule(@Valid @RequestBody CompileRuleRequest request) {
-        return ResponseEntity.ok(ruleCompilationService.compile(request));
+    public ApiResponse<RuleDraftResponse> compileRule(@Valid @RequestBody CompileRuleRequest request) {
+        return ApiResponse.ok(ruleCompilationService.compile(request), currentRequestId());
     }
 
     @PostMapping("/notifications/classify")
-    public ResponseEntity<ClassificationResponse> classify(
+    public ApiResponse<ClassificationResponse> classify(
             @Valid @RequestBody ClassifyNotificationRequest request
     ) {
-        return ResponseEntity.ok(classificationService.classify(request));
+        return ApiResponse.ok(classificationService.classify(request), currentRequestId());
+    }
+
+    private String currentRequestId() {
+        return MDC.get("requestId");
     }
 }

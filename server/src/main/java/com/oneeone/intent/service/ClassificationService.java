@@ -16,9 +16,13 @@ public class ClassificationService {
             return response(NotificationCategory.OTP, RiskLevel.HIGH, ConfidenceLevel.HIGH,
                     DecisionAction.PROTECT, "OTP_PROTECTED");
         }
-        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款")) {
+        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款", "退款", "转账")) {
             return response(NotificationCategory.FINANCE, RiskLevel.CRITICAL, ConfidenceLevel.HIGH,
                     DecisionAction.PROTECT, "FINANCE_PROTECTED");
+        }
+        if (containsAny(text, "聊天", "消息", "联系人")) {
+            return response(NotificationCategory.HUMAN_MESSAGE, RiskLevel.LOW, ConfidenceLevel.MEDIUM,
+                    DecisionAction.ALERT, "HUMAN_MESSAGE");
         }
         if (containsAny(text, "快递", "物流", "包裹", "配送")) {
             return response(NotificationCategory.LOGISTICS, RiskLevel.LOW, ConfidenceLevel.HIGH,

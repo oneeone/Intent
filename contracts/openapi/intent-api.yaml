@@ -2,56 +2,26 @@ openapi: 3.0.3
 info:
   title: Intent API
   version: 1.0.0
-  description: |
-    Intent 竞赛版端云契约。服务端只提供规则草案与分类建议，设备最终动作由客户端本地裁决。
-
-    所有响应使用统一信封 `{ code, message, requestId, data, retryable, schemaVersion }`：
-    - 成功：`code = "OK"`，业务数据放在 `data`。
-    - 失败：`code` 为错误码，`data` 省略，校验失败时补充 `details` 字段。
-
-    错误码清单与客户端策略：
-
-    | 错误码 | 含义 | 客户端策略 |
-    | --- | --- | --- |
-    | VALIDATION_ERROR | 请求字段未通过校验 | 修正请求，不重试 |
-    | UNAUTHORIZED | 鉴权缺失或令牌失效（设计文档中的 AUTH_REQUIRED） | 停止重试，引导重新登录 |
-    | INVALID_CREDENTIALS | 用户名或密码错误 | 提示用户，不重试 |
-    | FORBIDDEN | 无权限访问 | 提示无权限，不重试 |
-    | USER_ALREADY_EXISTS | 用户名已存在 | 提示更换用户名 |
-    | RATE_LIMITED | 请求过于频繁 | 按 Retry-After 延迟；通知主链路本地保护 |
-    | CONTENT_TOO_LARGE | 内容超过长度预算 | 裁剪后重试或本地保护 |
-    | RULE_EXPRESSION_INVALID | 规则表达无效 | 修正表达后重试 |
-    | REDACTION_REQUIRED | 包含禁止上传的敏感字段 | 本地脱敏后重试 |
-    | SCHEMA_UNSUPPORTED | 契约版本不受支持 | 提示升级或使用本地手动规则 |
-    | MODEL_TIMEOUT | 模型未在预算内返回 | 规则页保留输入；分类默认保护 |
-    | MODEL_OUTPUT_INVALID | 模型输出不符合约束 | 拒绝结果并记录契约错误 |
-    | SERVICE_UNAVAILABLE | 依赖服务不可用或熔断 | 有限重试后降级 |
-    | INTERNAL_ERROR | 服务内部错误 | 提示稍后再试 |
-
-    说明：`/api/v1/rules/explain` 与 `/api/v1/model-health` 为后续接入真实模型时新增的接口，本版本尚未实现。
+  description: Intent 竞赛版端云契约。服务端只提供建议，设备动作由客户端本地裁决。
 servers:
   - url: http://localhost:8080
     description: 本地开发
-security:
-  - bearerAuth: []
 paths:
   /api/v1/health:
     get:
       operationId: getHealth
       summary: 获取服务健康状态
-      security: []
       responses:
         "200":
           description: 服务可用
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthEnvelope"
+                $ref: "#/components/schemas/HealthResponse"
   /api/v1/rules/compile:
     post:
       operationId: compileRule
       summary: 将自然语言编译为待确认的规则草案
-      description: 返回规则草案，不会直接保存或执行。
       parameters:
         - $ref: "#/components/parameters/RequestId"
       requestBody:
@@ -62,20 +32,17 @@ paths:
               $ref: "#/components/schemas/CompileRuleRequest"
       responses:
         "200":
-          description: 返回规则草案
+          description: 返回规则草案，不会直接保存或执行
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RuleDraftEnvelope"
+                $ref: "#/components/schemas/RuleDraftResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
   /api/v1/notifications/classify:
     post:
       operationId: classifyNotification
       summary: 对脱敏后的疑难通知给出分类建议
-      description: 输入必须已在端侧脱敏；服务端只返回受约束的分类候选。
       parameters:
         - $ref: "#/components/parameters/RequestId"
       requestBody:
@@ -90,82 +57,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClassificationEnvelope"
+                $ref: "#/components/schemas/ClassificationResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-  /api/v1/auth/register:
-    post:
-      operationId: register
-      summary: 注册新用户
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RegisterRequest"
-      responses:
-        "200":
-          description: 注册成功并返回令牌
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AuthEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "409":
-          $ref: "#/components/responses/Conflict"
-  /api/v1/auth/login:
-    post:
-      operationId: login
-      summary: 登录
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LoginRequest"
-      responses:
-        "200":
-          description: 登录成功并返回令牌
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AuthEnvelope"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-  /api/v1/auth/users:
-    get:
-      operationId: listUsers
-      summary: 列出全部用户（仅管理员）
-      responses:
-        "200":
-          description: 用户列表
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UserListEnvelope"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
 components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
   parameters:
     RequestId:
       name: X-Request-Id
       in: header
       required: false
-      description: 客户端生成的请求标识；服务端全链路回传，禁止包含个人信息。
       schema:
         type: string
         maxLength: 64
@@ -176,81 +76,7 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
-    Unauthorized:
-      description: 鉴权缺失或令牌失效
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ApiError"
-    Forbidden:
-      description: 无权限访问
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ApiError"
-    Conflict:
-      description: 资源冲突（如用户名已存在）
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ApiError"
   schemas:
-    EnvelopeBase:
-      type: object
-      description: 统一响应信封公共字段。
-      required: [code, message, requestId, retryable, schemaVersion]
-      properties:
-        code:
-          type: string
-          example: OK
-        message:
-          type: string
-          example: 成功
-        requestId:
-          type: string
-          description: 请求标识，来自 X-Request-Id 或服务端生成。
-        retryable:
-          type: boolean
-          example: false
-        schemaVersion:
-          type: string
-          example: "1.0"
-    ApiError:
-      type: object
-      description: 失败响应的统一信封；`data` 省略。
-      required: [code, message, requestId, retryable, schemaVersion]
-      properties:
-        code:
-          type: string
-          enum:
-            - VALIDATION_ERROR
-            - UNAUTHORIZED
-            - INVALID_CREDENTIALS
-            - FORBIDDEN
-            - USER_ALREADY_EXISTS
-            - RATE_LIMITED
-            - CONTENT_TOO_LARGE
-            - RULE_EXPRESSION_INVALID
-            - REDACTION_REQUIRED
-            - SCHEMA_UNSUPPORTED
-            - MODEL_TIMEOUT
-            - MODEL_OUTPUT_INVALID
-            - SERVICE_UNAVAILABLE
-            - INTERNAL_ERROR
-        message:
-          type: string
-        requestId:
-          type: string
-        retryable:
-          type: boolean
-        schemaVersion:
-          type: string
-          example: "1.0"
-        details:
-          type: object
-          description: 字段级校验详情，键为字段名。
-          additionalProperties:
-            type: string
     HealthResponse:
       type: object
       required: [status, service, version, mockMode]
@@ -264,14 +90,6 @@ components:
           type: string
         mockMode:
           type: boolean
-    HealthEnvelope:
-      allOf:
-        - $ref: "#/components/schemas/EnvelopeBase"
-        - type: object
-          required: [data]
-          properties:
-            data:
-              $ref: "#/components/schemas/HealthResponse"
     CompileRuleRequest:
       type: object
       required: [text, locale]
@@ -283,20 +101,13 @@ components:
           description: 用户输入的规则描述，不得包含未脱敏敏感数据。
         locale:
           type: string
-          maxLength: 20
           example: zh-CN
-    RuleDraftEnvelope:
-      allOf:
-        - $ref: "#/components/schemas/EnvelopeBase"
-        - type: object
-          required: [data]
-          properties:
-            data:
-              $ref: "#/components/schemas/RuleDraftResponse"
     RuleDraftResponse:
       type: object
-      required: [draft, warnings]
+      required: [requestId, draft, warnings]
       properties:
+        requestId:
+          type: string
         draft:
           $ref: "#/components/schemas/RuleDraft"
         warnings:
@@ -336,7 +147,7 @@ components:
           type: boolean
     ClassifyNotificationRequest:
       type: object
-      required: [eventId, packageName]
+      required: [eventId, packageName, title, content]
       properties:
         eventId:
           type: string
@@ -355,18 +166,12 @@ components:
         channelId:
           type: string
           maxLength: 100
-    ClassificationEnvelope:
-      allOf:
-        - $ref: "#/components/schemas/EnvelopeBase"
-        - type: object
-          required: [data]
-          properties:
-            data:
-              $ref: "#/components/schemas/ClassificationResponse"
     ClassificationResponse:
       type: object
-      required: [category, risk, confidence, suggestedAction, reasonCode]
+      required: [requestId, category, risk, confidence, suggestedAction, reasonCode]
       properties:
+        requestId:
+          type: string
         category:
           $ref: "#/components/schemas/NotificationCategory"
         risk:
@@ -378,72 +183,6 @@ components:
         reasonCode:
           type: string
           enum: [OTP_PROTECTED, FINANCE_PROTECTED, HUMAN_MESSAGE, LOGISTICS, PROMOTION, UNKNOWN_PROTECTED]
-    RegisterRequest:
-      type: object
-      required: [username, password]
-      properties:
-        username:
-          type: string
-          minLength: 3
-          maxLength: 32
-          pattern: "[A-Za-z0-9_.-]+"
-        password:
-          type: string
-          minLength: 6
-          maxLength: 72
-    LoginRequest:
-      type: object
-      required: [username, password]
-      properties:
-        username:
-          type: string
-        password:
-          type: string
-    AuthEnvelope:
-      allOf:
-        - $ref: "#/components/schemas/EnvelopeBase"
-        - type: object
-          required: [data]
-          properties:
-            data:
-              $ref: "#/components/schemas/AuthResponse"
-    AuthResponse:
-      type: object
-      required: [token, tokenType, expiresIn, username, role]
-      properties:
-        token:
-          type: string
-        tokenType:
-          type: string
-          example: Bearer
-        expiresIn:
-          type: integer
-          format: int64
-          description: 令牌有效期（秒）。
-        username:
-          type: string
-        role:
-          type: string
-          enum: [USER, ADMIN]
-    UserListEnvelope:
-      allOf:
-        - $ref: "#/components/schemas/EnvelopeBase"
-        - type: object
-          required: [data]
-          properties:
-            data:
-              type: array
-              items:
-                $ref: "#/components/schemas/UserSummary"
-    UserSummary:
-      type: object
-      required: [username, role]
-      properties:
-        username:
-          type: string
-        role:
-          type: string
-          enum: [USER, ADMIN]
     NotificationCategory:
       type: string
       enum: [OTP, FINANCE, HUMAN_MESSAGE, LOGISTICS, PROMOTION, SYSTEM, UNKNOWN]
@@ -456,3 +195,18 @@ components:
     ConfidenceLevel:
       type: string
       enum: [LOW, MEDIUM, HIGH]
+    ApiError:
+      type: object
+      required: [requestId, code, message]
+      properties:
+        requestId:
+          type: string
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, UNSUPPORTED_INPUT, RATE_LIMITED, SERVICE_UNAVAILABLE, INTERNAL_ERROR]
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: string

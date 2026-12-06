@@ -1,8 +1,6 @@
 package com.oneeone.intent.user;
 
-import com.oneeone.intent.api.ApiResponse;
 import jakarta.validation.Valid;
-import org.slf4j.MDC;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,25 +27,20 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ApiResponse<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ApiResponse.ok(authService.register(request), currentRequestId());
+    public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
+        return authService.register(request);
     }
 
     @PostMapping("/login")
-    public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        return ApiResponse.ok(authService.login(request), currentRequestId());
+    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
+        return authService.login(request);
     }
 
     @GetMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<List<UserSummary>> users() {
-        List<UserSummary> users = userRepository.findAll().stream()
+    public List<UserSummary> users() {
+        return userRepository.findAll().stream()
                 .map(user -> new UserSummary(user.getUsername(), user.getRole().name()))
                 .toList();
-        return ApiResponse.ok(users, currentRequestId());
-    }
-
-    private String currentRequestId() {
-        return MDC.get("requestId");
     }
 }

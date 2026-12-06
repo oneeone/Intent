@@ -32,10 +32,9 @@ class AuthIntegrationTest {
                                 {"username":"alice","password":"secret123"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("OK"))
-                .andExpect(jsonPath("$.data.token").isNotEmpty())
-                .andExpect(jsonPath("$.data.username").value("alice"))
-                .andExpect(jsonPath("$.data.role").value("USER"));
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.username").value("alice"))
+                .andExpect(jsonPath("$.role").value("USER"));
 
         String token = loginAndGetToken("alice", "secret123");
 
@@ -47,7 +46,7 @@ class AuthIntegrationTest {
                                  "title":"安全验证","content":"您的验证码为 [OTP]"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.category").value("OTP"));
+                .andExpect(jsonPath("$.category").value("OTP"));
     }
 
     @Test
@@ -72,7 +71,7 @@ class AuthIntegrationTest {
         mockMvc.perform(get("/api/v1/auth/users")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].username").exists());
+                .andExpect(jsonPath("$[0].username").exists());
     }
 
     @Test
@@ -93,9 +92,8 @@ class AuthIntegrationTest {
                                 {"username":"%s","password":"%s"}
                                 """.formatted(username, password)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("OK"))
                 .andReturn();
         JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
-        return json.get("data").get("token").asText();
+        return json.get("token").asText();
     }
 }

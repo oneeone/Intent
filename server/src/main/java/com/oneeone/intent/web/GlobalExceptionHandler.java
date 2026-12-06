@@ -1,15 +1,10 @@
 package com.oneeone.intent.web;
 
-import com.oneeone.intent.api.ApiResponse;
-import com.oneeone.intent.api.ErrorCode;
 import com.oneeone.intent.user.InvalidCredentialsException;
 import com.oneeone.intent.user.UserAlreadyExistsException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -17,55 +12,43 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static com.oneeone.intent.api.ApiModels.ApiError;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
-
-    /**
-     * 让 Spring Security 的方法级鉴权异常（@PreAuthorize）重新抛出，
-     * 由 ExceptionTranslationFilter 交给 RestAccessDeniedHandler 返回 403，
-     * 而不是被下面的兜底 Exception 处理器吞成 500。
-     */
-    @ExceptionHandler(AccessDeniedException.class)
-    public void accessDenied(AccessDeniedException exception) throws AccessDeniedException {
-        throw exception;
-    }
-
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiResponse<Void>> validation(MethodArgumentNotValidException exception) {
+    public ResponseEntity<ApiError> validation(MethodArgumentNotValidException exception) {
         Map<String, String> details = new LinkedHashMap<>();
         exception.getBindingResult().getFieldErrors()
                 .forEach(error -> details.putIfAbsent(error.getField(), error.getDefaultMessage()));
-        return build(ErrorCode.VALIDATION_ERROR, null, details);
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiResponse<Void>> unreadableBody(HttpMessageNotReadableException exception) {
-        return build(ErrorCode.VALIDATION_ERROR, "请求体不是合法的 JSON", null);
+        ApiError body = new ApiError(
+                MDC.get("requestId"),
+                "VALIDATION_ERROR",
+                "请求字段未通过校验",
+                details
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
     @ExceptionHandler(UserAlreadyExistsException.class)
-    public ResponseEntity<ApiResponse<Void>> userAlreadyExists(UserAlreadyExistsException exception) {
-        return build(ErrorCode.USER_ALREADY_EXISTS, exception.getMessage(), null);
+    public ResponseEntity<ApiError> userAlreadyExists(UserAlreadyExistsException exception) {
+        ApiError body = new ApiError(
+                MDC.get("requestId"),
+                "USER_ALREADY_EXISTS",
+                exception.getMessage(),
+                null
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
     @ExceptionHandler(InvalidCredentialsException.class)
-    public ResponseEntity<ApiResponse<Void>> invalidCredentials(InvalidCredentialsException exception) {
-        return build(ErrorCode.INVALID_CREDENTIALS, exception.getMessage(), null);
-    }
-
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> unexpected(Exception exception) {
-        log.error("未预期异常 requestId={}", MDC.get("requestId"), exception);
-        return build(ErrorCode.INTERNAL_ERROR, null, null);
-    }
-
-    private ResponseEntity<ApiResponse<Void>> build(
-            ErrorCode code,
-            String message,
-            Map<String, String> details
-    ) {
-        ApiResponse<Void> body = ApiResponse.error(code, MDC.get("requestId"), message, details);
-        return ResponseEntity.status(code.getHttpStatus()).body(body);
+    public ResponseEntity<ApiError> invalidCredentials(InvalidCredentialsException exception) {
+        ApiError body = new ApiError(
+                MDC.get("requestId"),
+                "INVALID_CREDENTIALS",
+                exception.getMessage(),
+                null
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 }

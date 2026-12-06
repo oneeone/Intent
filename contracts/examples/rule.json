@@ -1,0 +1,22 @@
+{
+  "id": "rule-demo-night-promotion",
+  "name": "工作日晚间娱乐通知静默",
+  "enabled": true,
+  "packageNames": ["com.example.news", "com.example.video"],
+  "keywords": ["推荐", "热点", "上新"],
+  "categories": ["PROMOTION"],
+  "action": "SILENCE",
+  "priority": 60,
+  "version": 1,
+  "timeWindow": {
+    "startMinute": 1320,
+    "endMinute": 420,
+    "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"]
+  },
+  "exceptions": {
+    "packageNames": [],
+    "keywords": [],
+    "categories": ["HUMAN_MESSAGE", "OTP", "FINANCE"],
+    "titleKeywords": ["妈妈", "爸爸", "老婆"]
+  }
+}

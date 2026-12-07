@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,14 +44,23 @@ import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.Rule
 
-private val BrandIndigo = Color(0xFF3B4BA8)
+private val BrandIndigo: Color
+    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0F9D82)
 private val AlertOrange = Color(0xFFE0602A)
 private val ProtectGreen = Color(0xFF118A72)
-private val TextPrimary = Color(0xFF1B1D2B)
-private val TextSecondary = Color(0xFF6B7086)
-private val DividerSoft = Color(0xFFE7E9F2)
-private val FieldSoft = Color(0xFFF3F5FA)
+private val TextPrimary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF1B1D2B)
+private val TextSecondary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF6B7086)
+/** 卡片底色：夜间换成深灰板。 */
+private val CardBg: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
+
+private val DividerSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFE7E9F2)
+private val FieldSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
 
 @Composable
 fun RuleEditScreen(
@@ -76,6 +86,9 @@ fun RuleEditScreen(
     var priorityText by remember(rule.id) { mutableStateOf(rule.priority.toString()) }
     var action by remember(rule.id) { mutableStateOf(rule.action) }
     var showCategories by remember { mutableStateOf(false) }
+    var packages by remember(rule.id) { mutableStateOf(rule.packageNames) }
+    var showApps by remember { mutableStateOf(false) }
+    var customCategory by remember(rule.id) { mutableStateOf("") }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -116,6 +129,29 @@ fun RuleEditScreen(
             )
 
             Spacer(Modifier.height(14.dp))
+            Text("适用应用", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FieldSoft, RoundedCornerShape(12.dp))
+                    .border(1.dp, DividerSoft, RoundedCornerShape(12.dp))
+                    .clickable { showApps = true }
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (packages.isEmpty()) "全部应用" else packages.joinToString(" / ") { appName(it) },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("选择", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = BrandIndigo)
+            }
+
+            Spacer(Modifier.height(14.dp))
             Text("分类", fontSize = 12.sp, color = TextSecondary)
             Spacer(Modifier.height(6.dp))
             Row(
@@ -129,10 +165,21 @@ fun RuleEditScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (categories.isEmpty()) "未指定分类" else categories.joinToString(" / ") { categoryName(it) },
+                    text = if (categories.isEmpty()) {
+                        "未指定分类"
+                    } else {
+                        categories.joinToString(" / ") { category ->
+                            if (category == NotificationCategory.UNKNOWN && customCategory.isNotBlank()) {
+                                "其他（$customCategory）"
+                            } else {
+                                categoryName(category)
+                            }
+                        }
+                    },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     color = TextPrimary,
+                    modifier = Modifier.weight(1f),
                 )
                 Text("选择", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = BrandIndigo)
             }
@@ -183,12 +230,16 @@ fun RuleEditScreen(
                     onSave(
                         rule.copy(
                             name = name.trim().ifBlank { rule.name },
-                            keywords = keywordText
-                                .split(',', '，')
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() }
-                                .toSet(),
+                            keywords = (
+                                keywordText
+                                    .split(',', '，')
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() } +
+                                    // 自己写的分类词没有对应枚举，先当关键词用，本地引擎能匹配上
+                                    listOfNotNull(customCategory.trim().takeIf { it.isNotEmpty() })
+                                ).toSet(),
                             categories = categories,
+                            packageNames = packages,
                             priority = (priorityText.toIntOrNull() ?: rule.priority).coerceIn(0, 100),
                             action = action,
                         ),
@@ -237,6 +288,16 @@ fun RuleEditScreen(
                             }
                         }
                     }
+                    if (NotificationCategory.UNKNOWN in categories) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = customCategory,
+                            onValueChange = { customCategory = it.take(12) },
+                            singleLine = true,
+                            label = { Text("自己写一个分类") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -246,7 +307,81 @@ fun RuleEditScreen(
             },
         )
     }
+
+    if (showApps) {
+        AlertDialog(
+            onDismissRequest = { showApps = false },
+            title = { Text("适用应用", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { packages = emptySet() }
+                            .padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("全部应用", modifier = Modifier.weight(1f), fontSize = 14.sp, color = TextPrimary)
+                        if (packages.isEmpty()) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = BrandIndigo,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    demoApps.forEach { (pkg, label) ->
+                        val checked = pkg in packages
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    packages = if (checked) packages - pkg else packages + pkg
+                                }
+                                .padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, modifier = Modifier.weight(1f), fontSize = 14.sp, color = TextPrimary)
+                            if (checked) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = BrandIndigo,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "以后在这里授权更多应用，读到系统应用清单后再列出来",
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        lineHeight = 16.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showApps = false }) {
+                    Text("完成", color = BrandIndigo)
+                }
+            },
+        )
+    }
 }
+
+/** 演示用的应用清单，接入应用授权后换成真实列表。 */
+internal val demoApps = listOf(
+    "com.example.chat" to "聊天",
+    "com.example.delivery" to "快递",
+    "com.example.shop" to "购物",
+    "com.example.bank" to "银行",
+    "com.example.security" to "安全验证",
+)
+
+internal fun appName(packageName: String): String =
+    demoApps.firstOrNull { it.first == packageName }?.second ?: packageName.substringAfterLast('.')
 
 @Composable
 private fun EditField(
@@ -288,7 +423,7 @@ private fun ActionChip(
     val isSelected = current == value
     Box(
         modifier = Modifier
-            .background(if (isSelected) color else Color.White, RoundedCornerShape(12.dp))
+            .background(if (isSelected) color else CardBg, RoundedCornerShape(12.dp))
             .border(1.dp, if (isSelected) color else DividerSoft, RoundedCornerShape(12.dp))
             .clickable { onSelect(value) }
             .padding(horizontal = 26.dp, vertical = 11.dp),
@@ -305,7 +440,7 @@ private fun ActionChip(
 private fun categoryName(category: NotificationCategory): String = when (category) {
     NotificationCategory.OTP -> "验证码"
     NotificationCategory.FINANCE -> "金融"
-    NotificationCategory.HUMAN_MESSAGE -> "人发消息"
+    NotificationCategory.HUMAN_MESSAGE -> "人发的消息"
     NotificationCategory.LOGISTICS -> "物流"
     NotificationCategory.PROMOTION -> "促销"
     NotificationCategory.SYSTEM -> "系统"

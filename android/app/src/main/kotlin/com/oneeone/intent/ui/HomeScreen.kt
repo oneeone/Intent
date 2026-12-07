@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -58,8 +60,10 @@ fun HomeScreen(
     onToggleProtection: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenInbox: () -> Unit,
+    onOpenCompleted: () -> Unit,
     onOpenRecord: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
 ) {
     val running = healthState.appState == AppRunState.RUNNING || healthState.appState == AppRunState.DEGRADED
     val protectedCount = records.count { it.decision.action == DecisionAction.PROTECT }
@@ -79,10 +83,16 @@ fun HomeScreen(
             GreetingHeader()
         }
         item {
-            StatusCard(running = running, handled = handledToday, onToggle = onToggleProtection)
+            StatusCard(
+                running = running,
+                handled = handledToday,
+                onToggle = onToggleProtection,
+                onOpenCompleted = onOpenCompleted,
+                onAnchor = onAnchor,
+            )
         }
         item {
-            StatStrip(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+            StatStrip(modifier = Modifier.onGloballyPositioned { onAnchor("home.stats", it.boundsInRoot()) }.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 StatTile("$protectedCount", "保护", ProtectGreen, Modifier.weight(1f))
                 StatDivider()
                 StatTile("$alertCount", "提醒", AlertOrange, Modifier.weight(1f))
@@ -163,9 +173,15 @@ private fun GreetingHeader() {
 }
 
 @Composable
-private fun StatusCard(running: Boolean, handled: Int, onToggle: () -> Unit) {
+private fun StatusCard(
+    running: Boolean,
+    handled: Int,
+    onToggle: () -> Unit,
+    onOpenCompleted: () -> Unit,
+    onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
+) {
     val colors = if (running) {
-        listOf(Color(0xFF19B49B), Color(0xFF0E9B7E), Color(0xFF0A7A66))
+        accentGradient()
     } else {
         listOf(Color(0xFF8B93AC), Color(0xFF6E7794), Color(0xFF565F79))
     }
@@ -173,6 +189,7 @@ private fun StatusCard(running: Boolean, handled: Int, onToggle: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
+            .onGloballyPositioned { onAnchor("hero", it.boundsInRoot()) }
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(colors))
             .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(28.dp))
@@ -250,13 +267,14 @@ private fun StatusCard(running: Boolean, handled: Int, onToggle: () -> Unit) {
                         text = if (running) "关闭保护" else "开启保护",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (running) Color(0xFF0A7A66) else Color(0xFF565F79),
+                        color = if (running) BrandDeep else Color(0xFF565F79),
                     )
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.15f))
+                        .clickable(onClick = onOpenCompleted)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(

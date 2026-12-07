@@ -1,8 +1,10 @@
 package com.oneeone.intent.feature.rules
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -30,28 +32,51 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.Rule
 
-private val BrandIndigo = Color(0xFF4A5BC4)
+private val BrandIndigo: Color
+    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0EA08A)
 private val AlertOrange = Color(0xFFE8642F)
 private val SilentSlate = Color(0xFF64739B)
 private val ProtectGreen = Color(0xFF0E9B7E)
-private val TextPrimary = Color(0xFF161826)
-private val TextSecondary = Color(0xFF7A8098)
-private val DividerSoft = Color(0xFFEBEDF5)
-private val StrokeSoft = Color(0xFFEBEDF5)
-private val SurfaceSoft = Color(0xFFF3F5FA)
+private val TextPrimary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
+private val TextSecondary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
+private val DividerSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+private val StrokeSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+private val SurfaceSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
+
+/** 卡片底色：夜间换成深灰板。 */
+private val CardBg: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
+
+/** 规则列表的启用状态筛选。数据在页面内筛，数据层始终返回全量。 */
+private enum class RuleFilter(val label: String) {
+    ALL("全部"),
+    ENABLED("已启用"),
+    DISABLED("已停用"),
+}
 
 @Composable
 fun RulesScreen(
@@ -60,12 +85,24 @@ fun RulesScreen(
     onToggleRule: (Rule) -> Unit,
     onDeleteRule: (String) -> Unit,
     onEditRule: (Rule) -> Unit,
+    hitCounts: Map<String, Int> = emptyMap(),
+    onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val enabled = rules.count { it.enabled }
+    val disabled = rules.size - enabled
+    var filter by remember { mutableStateOf(RuleFilter.ALL) }
+    val visibleRules = when (filter) {
+        RuleFilter.ALL -> rules
+        RuleFilter.ENABLED -> rules.filter { it.enabled }
+        RuleFilter.DISABLED -> rules.filterNot { it.enabled }
+    }
     Column(modifier = modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { onAnchor("rules.header", it.boundsInRoot()) }
+                .padding(start = 22.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -93,30 +130,25 @@ fun RulesScreen(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(7.dp)
-                    .background(DividerSoft, RoundedCornerShape(50)),
+        if (rules.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(if (rules.isEmpty()) 0f else enabled.toFloat() / rules.size)
-                        .height(7.dp)
-                        .background(BrandTeal, RoundedCornerShape(50)),
-                )
+                RuleFilter.entries.forEach { item ->
+                    val count = when (item) {
+                        RuleFilter.ALL -> rules.size
+                        RuleFilter.ENABLED -> enabled
+                        RuleFilter.DISABLED -> disabled
+                    }
+                    FilterChip(
+                        label = "${item.label} $count",
+                        selected = filter == item,
+                        onClick = { filter = item },
+                    )
+                }
             }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = if (rules.isEmpty()) "0%" else "${enabled * 100 / rules.size}%",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = BrandTeal,
-            )
         }
 
         if (rules.isEmpty()) {
@@ -137,18 +169,42 @@ fun RulesScreen(
                 Spacer(Modifier.height(6.dp))
                 Text("点右上角新建，用一句话描述你的处理习惯", fontSize = 12.sp, color = TextSecondary)
             }
+        } else if (visibleRules.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = if (filter == RuleFilter.DISABLED) "没有已停用的规则" else "没有已启用的规则",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "切换上方的筛选项可查看其余规则",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(rules, key = Rule::id) { rule ->
+                itemsIndexed(visibleRules, key = { _, rule -> rule.id }) { index, rule ->
                     RuleCard(
                         rule = rule,
+                        hitCount = hitCounts[rule.id] ?: 0,
                         onOpen = { onEditRule(rule) },
                         onToggle = { onToggleRule(rule) },
                         onDelete = { onDeleteRule(rule.id) },
+                        modifier = if (index == 0) {
+                            Modifier.onGloballyPositioned { onAnchor("rules.card", it.boundsInRoot()) }
+                        } else {
+                            Modifier
+                        },
                     )
                 }
             }
@@ -156,16 +212,19 @@ fun RulesScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RuleCard(
     rule: Rule,
+    hitCount: Int,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val color = actionColor(rule.action)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .shadow(
                 elevation = 6.dp,
@@ -174,10 +233,10 @@ private fun RuleCard(
                 ambientColor = Color(0x0F1B1D2B),
                 spotColor = Color(0x0F1B1D2B),
             )
-            .background(Color.White, RoundedCornerShape(20.dp))
+            .background(CardBg, RoundedCornerShape(20.dp))
             .border(1.dp, StrokeSoft, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onOpen)
+            .combinedClickable(onClick = onOpen, onLongClick = onToggle)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -221,6 +280,8 @@ private fun RuleCard(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                 Pill(text = actionLabel(rule.action), color = color)
                 Pill(text = "优先级 ${rule.priority}", color = TextSecondary)
+                // 这条规则实际拦下/提醒了多少条通知，数据由客户端按命中记录统计
+                Pill(text = "命中 $hitCount 次", color = TextSecondary)
                 if (rule.timeWindow != null) {
                     Pill(text = "时间窗", color = BrandTeal)
                 }
@@ -257,23 +318,21 @@ private fun actionIcon(action: DecisionAction): ImageVector = when (action) {
 }
 
 private fun conditionSummary(rule: Rule): String {
-    val parts = mutableListOf<String>()
+    val apps = if (rule.packageNames.isEmpty()) "全部应用" else rule.packageNames.joinToString("、")
+    val parts = mutableListOf("适用应用 $apps")
     if (rule.categories.isNotEmpty()) {
         parts += rule.categories.joinToString("/") { categoryLabel(it) }
     }
     if (rule.keywords.isNotEmpty()) {
         parts += "关键词 " + rule.keywords.joinToString("、")
     }
-    if (rule.packageNames.isNotEmpty()) {
-        parts += "应用 " + rule.packageNames.joinToString()
-    }
-    return if (parts.isEmpty()) "全部通知" else parts.joinToString(" · ")
+    return parts.joinToString(" · ")
 }
 
 private fun categoryLabel(category: com.oneeone.intent.model.NotificationCategory): String = when (category) {
     com.oneeone.intent.model.NotificationCategory.OTP -> "验证码"
     com.oneeone.intent.model.NotificationCategory.FINANCE -> "账单金融"
-    com.oneeone.intent.model.NotificationCategory.HUMAN_MESSAGE -> "人发消息"
+    com.oneeone.intent.model.NotificationCategory.HUMAN_MESSAGE -> "人发的消息"
     com.oneeone.intent.model.NotificationCategory.LOGISTICS -> "物流"
     com.oneeone.intent.model.NotificationCategory.PROMOTION -> "促销"
     com.oneeone.intent.model.NotificationCategory.SYSTEM -> "系统"
@@ -297,6 +356,25 @@ private fun actionColor(action: DecisionAction): Color = when (action) {
 }
 
 @Composable
+private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) BrandIndigo else SurfaceSoft)
+            .border(1.dp, if (selected) BrandIndigo else DividerSoft, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = if (selected) Color.White else TextSecondary,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
 private fun Pill(text: String, color: Color) {
     Box(
         modifier = Modifier
@@ -306,4 +384,3 @@ private fun Pill(text: String, color: Color) {
         Text(text, fontSize = 10.sp, color = color, fontWeight = FontWeight.Medium)
     }
 }
-

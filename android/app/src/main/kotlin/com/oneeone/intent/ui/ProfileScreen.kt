@@ -22,8 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -49,9 +51,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.Rule
 
 @Composable
 fun ProfileScreen(
@@ -59,12 +65,8 @@ fun ProfileScreen(
     phone: String?,
     avatar: Int,
     avatarImagePath: String?,
-    dailyDigest: Boolean,
-    nightQuiet: Boolean,
     ruleCount: Int,
-    handledCount: Int,
-    onToggleDailyDigest: (Boolean) -> Unit,
-    onToggleNightQuiet: (Boolean) -> Unit,
+    todayNotificationCount: Int,
     onOpenLogin: () -> Unit,
     onPickAvatarImage: (Uri) -> Unit,
     onChangeAvatar: (Int) -> Unit,
@@ -73,7 +75,18 @@ fun ProfileScreen(
     onOpenFeedback: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRules: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenCompleted: () -> Unit,
+    customCount: Int = 0,
+    onOpenCustom: () -> Unit = {},
+    darkTheme: Boolean = UiPalette.dark,
+    accentArgb: Int = UiPalette.accentArgb,
+    onDarkTheme: (Boolean) -> Unit = {},
+    onAccent: (Int) -> Unit = {},   // 传 ARGB
+    accentHistory: List<Int> = DefaultAccentHistory,
+    onAccentCustom: (Int) -> Unit = {},
+    onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
+    onReplayTour: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showAvatarPicker by remember { mutableStateOf(false) }
@@ -96,43 +109,52 @@ fun ProfileScreen(
                 avatar = avatar,
                 avatarImagePath = avatarImagePath,
                 ruleCount = ruleCount,
-                handledCount = handledCount,
+                todayNotificationCount = todayNotificationCount,
                 onAvatarClick = { showAvatarPicker = true },
                 onNameClick = { showRename = true },
                 onLoginClick = onOpenLogin,
                 onOpenRules = onOpenRules,
+                onOpenInbox = onOpenInbox,
                 onOpenCompleted = onOpenCompleted,
             )
         }
-        item { SectionTitle(text = "偏好") }
         item {
             Panel(modifier = Modifier.padding(horizontal = 20.dp)) {
-                ProfileSwitchRow(
-                    icon = Icons.Filled.Notifications,
-                    title = "每日汇总",
-                    desc = "每天晚上 21:00 把收纳的通知汇总成一条",
-                    checked = dailyDigest,
-                    onCheckedChange = onToggleDailyDigest,
-                )
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 52.dp)
-                        .height(1.dp)
-                        .background(DividerSoft),
-                )
-                ProfileSwitchRow(
-                    icon = Icons.Filled.DateRange,
-                    title = "夜间静音",
-                    desc = "22:00 至次日 07:00 只保留重要提醒",
-                    checked = nightQuiet,
-                    onCheckedChange = onToggleNightQuiet,
-                )
+                    modifier = Modifier.onGloballyPositioned { onAnchor("profile.custom", it.boundsInRoot()) },
+                ) {
+                    MenuRow(
+                        title = "用户自定义",
+                        icon = Icons.Filled.Star,
+                        trailing = if (customCount == 0) "还没有" else "$customCount 条",
+                        onClick = onOpenCustom,
+                    )
+                }
+                MenuDivider()
+                SettingRow(
+                    title = "主题",
+                    icon = Icons.Filled.Settings,
+                ) {
+                    ThemeChips(dark = darkTheme, onChange = onDarkTheme)
+                }
+                MenuDivider()
+                Box(
+                    modifier = Modifier.onGloballyPositioned { onAnchor("profile.colorcard", it.boundsInRoot()) },
+                ) {
+                    SettingRow(
+                        title = "背景色卡",
+                        icon = Icons.Filled.CheckCircle,
+                    ) {
+                        AccentDots(history = accentHistory, current = accentArgb, onPick = onAccent, onCustom = onAccentCustom)
+                    }
+                }
             }
         }
         item { SectionTitle(text = "更多") }
         item {
             Panel(modifier = Modifier.padding(horizontal = 20.dp)) {
+                MenuRow(title = "新手引导", icon = Icons.Filled.CheckCircle, onClick = onReplayTour)
+                MenuDivider()
                 MenuRow(title = "使用帮助", icon = Icons.Filled.Info, onClick = onOpenHelp)
                 MenuDivider()
                 MenuRow(title = "建议与反馈", icon = Icons.AutoMirrored.Filled.Send, onClick = onOpenFeedback)
@@ -185,11 +207,12 @@ private fun ProfileHeader(
     avatar: Int,
     avatarImagePath: String?,
     ruleCount: Int,
-    handledCount: Int,
+    todayNotificationCount: Int,
     onAvatarClick: () -> Unit,
     onNameClick: () -> Unit,
     onLoginClick: () -> Unit,
     onOpenRules: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenCompleted: () -> Unit,
 ) {
     val loggedIn = phone != null
@@ -200,7 +223,7 @@ private fun ProfileHeader(
             .clip(RoundedCornerShape(26.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF5B6AD8), Color(0xFF4A5BC4), Color(0xFF0E9B7E)),
+                    accentGradient(),
                 ),
             )
             .drawBehind {
@@ -308,14 +331,14 @@ private fun ProfileHeader(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HeaderStat("$ruleCount", "已启用规则", Modifier.weight(1f), onClick = onOpenRules)
+                HeaderStat("$ruleCount", "设定规则", Modifier.weight(1f), onClick = onOpenRules)
                 Box(
                     modifier = Modifier
                         .width(1.dp)
                         .height(26.dp)
                         .background(Color.White.copy(alpha = 0.20f)),
                 )
-                HeaderStat("$handledCount", "今日已处理", Modifier.weight(1f), onClick = onOpenCompleted)
+                HeaderStat("$todayNotificationCount", "今日通知", Modifier.weight(1f), onClick = onOpenInbox)
             }
         }
     }
@@ -535,5 +558,60 @@ internal fun MenuDivider() {
             .height(1.dp)
             .background(DividerSoft),
     )
+}
+
+/** 与 MenuRow 同款布局，但右侧可以放自绘控件（分段胶囊、色卡等）。 */
+@Composable
+private fun SettingRow(
+    title: String,
+    icon: ImageVector,
+    trailing: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .background(BrandIndigo.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = BrandIndigo, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(title, fontSize = 15.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+        trailing()
+    }
+}
+
+/** 白天 / 夜间二选一。 */
+@Composable
+private fun ThemeChips(dark: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(SurfaceSoft)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        listOf(false to "白日", true to "夜间").forEach { (value, label) ->
+            val selected = dark == value
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) BrandIndigo else Color.Transparent)
+                    .clickable { onChange(value) }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) Color.White else TextSecondary,
+                )
+            }
+        }
+    }
 }
 

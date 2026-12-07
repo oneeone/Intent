@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.feature.inbox.reasonTag
 import com.oneeone.intent.model.DecisionAction
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -82,7 +83,7 @@ private fun CompletedCard(record: NotificationRecord) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White, RoundedCornerShape(18.dp))
+            .background(CardBg, RoundedCornerShape(18.dp))
             .border(1.dp, DividerSoft, RoundedCornerShape(18.dp))
             .padding(14.dp),
     ) {
@@ -128,6 +129,7 @@ private fun CompletedCard(record: NotificationRecord) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PillLabel("已完成", ProtectGreen)
             PillLabel(completedActionLabel(record.decision.action), TextSecondary)
+            reasonTag(record.decision.reasonCode)?.let { PillLabel(it, TextSecondary) }
         }
     }
 }

@@ -52,7 +52,7 @@ fun AvatarBadge(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brush.linearGradient(style.colors))
+            .background(Brush.linearGradient(if (index == 0) listOf(BrandIndigo, com.oneeone.intent.ui.BrandDeep) else style.colors))
             .then(
                 if (showRing) {
                     Modifier.border(1.5.dp, Color.White.copy(alpha = 0.38f), CircleShape)

@@ -30,7 +30,6 @@ fun SettingsScreen(
     onOpenPrivacy: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenCorrection: () -> Unit,
-    onOpenDeveloper: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,18 +77,7 @@ fun SettingsScreen(
                     InfoRow("更新时间", "2026.12")
                 }
             }
-            item { Spacer(Modifier.height(12.dp)) }
-            item {
-                Panel {
-                    Text("开发者", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                    Spacer(Modifier.height(4.dp))
-                    MenuRow(
-                        title = "开发者模式",
-                        icon = Icons.Filled.Build,
-                        onClick = onOpenDeveloper,
-                    )
-                }
-            }
+
             item { Spacer(Modifier.height(20.dp)) }
         }
     }

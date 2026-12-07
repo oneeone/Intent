@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.data.NotificationRecord
@@ -50,16 +54,25 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val TextPrimary = Color(0xFF161826)
-private val TextSecondary = Color(0xFF7A8098)
-private val DividerSoft = Color(0xFFEBEDF5)
-private val SurfaceSoft = Color(0xFFF3F5FA)
+private val TextPrimary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
+private val TextSecondary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
+private val DividerSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+private val SurfaceSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
+
+/** 卡片底色：夜间换成深灰板。 */
+private val CardBg: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 private val ProtectGreen = Color(0xFF0E9B7E)
 
 @Composable
 fun InboxDetailScreen(
     record: NotificationRecord?,
     onBack: () -> Unit,
+    ruleName: String? = null,
     modifier: Modifier = Modifier,
 ) {
     var corrected by remember { mutableStateOf(false) }
@@ -95,7 +108,7 @@ fun InboxDetailScreen(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(1.dp, DividerSoft, CircleShape)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
@@ -138,7 +151,7 @@ fun InboxDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White, RoundedCornerShape(20.dp))
+                    .background(CardBg, RoundedCornerShape(20.dp))
                     .border(1.dp, DividerSoft, RoundedCornerShape(20.dp))
                     .padding(18.dp),
             ) {
@@ -224,7 +237,51 @@ fun InboxDetailScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // 怕忘就设个闹钟
+            // 为什么是这个结果：外面只留一句原因，点开才看命中规则与依据
+            var reasonOpen by remember { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CardBg)
+                    .border(1.dp, DividerSoft, RoundedCornerShape(20.dp))
+                    .clickable { reasonOpen = !reasonOpen }
+                    .padding(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("处理原因", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        if (reasonOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (reasonOpen) "收起" else "展开",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = reasonSentence(decision.reasonCode),
+                    fontSize = 13.sp,
+                    color = TextSecondary,
+                    maxLines = if (reasonOpen) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (reasonOpen) {
+                    Spacer(Modifier.height(12.dp))
+                    DetailRow(
+                        label = "命中规则",
+                        value = ruleName ?: if (decision.matchedRuleId != null) {
+                            "规则已删除，保留当时的判断结果"
+                        } else {
+                            "没有命中具体规则，按默认策略处理"
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    DetailRow(label = "依据", value = "本地规则判断，不上传通知内容")
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,13 +306,10 @@ fun InboxDetailScreen(
                     Spacer(Modifier.width(10.dp))
                     Text("怕忘？", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    alarmSetAt?.let { "已设好 $it 的闹钟，到点手机会响。" }
-                        ?: "设个闹钟到点提醒你，别忘了处理。",
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                )
+                alarmSetAt?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text("已设好 $it 的闹钟，到点手机会响。", fontSize = 12.sp, color = TextSecondary)
+                }
                 Spacer(Modifier.height(14.dp))
                 Button(
                     onClick = { pickTime = true },
@@ -267,7 +321,7 @@ fun InboxDetailScreen(
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Text(
-                        if (alarmSetAt == null) "设个闹钟提醒我" else "再设一个",
+                        if (alarmSetAt == null) "设置闹钟" else "再设一个",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -326,3 +380,21 @@ private fun conclusionText(action: DecisionAction): String = when (action) {
 private fun fullTime(epochMillis: Long): String =
     SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epochMillis))
 
+
+/** 详情里的一行「标签 + 内容」：标签定宽右对齐，几行内容左边缘落在同一条线上。 */
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            color = TextSecondary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(64.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(value, fontSize = 12.sp, color = TextPrimary, modifier = Modifier.weight(1f), lineHeight = 18.sp)
+    }
+}
+
+// 原因码文案统一由 ReasonText.kt 提供，与 contracts/schemas/reason-codes.md 对齐。

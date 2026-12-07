@@ -76,7 +76,7 @@ fun CardSurface(
                 ambientColor = Color(0x0F1B1D2B),
                 spotColor = Color(0x0F1B1D2B),
             )
-            .background(Color.White, RoundedCornerShape(corner))
+            .background(CardBg, RoundedCornerShape(corner))
             .border(1.dp, StrokeSoft, RoundedCornerShape(corner))
             .padding(padding),
         content = content,

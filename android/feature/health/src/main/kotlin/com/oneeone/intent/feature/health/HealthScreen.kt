@@ -37,14 +37,23 @@ import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.HealthState
 
 
-private val BrandIndigo = Color(0xFF4A5BC4)
+private val BrandIndigo: Color
+    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0EA08A)
 private val AlertOrange = Color(0xFFE8642F)
 private val ProtectGreen = Color(0xFF0E9B7E)
-private val TextPrimary = Color(0xFF161826)
-private val TextSecondary = Color(0xFF7A8098)
-private val DividerSoft = Color(0xFFEBEDF5)
-private val SurfaceSoft = Color(0xFFF3F5FA)
+private val TextPrimary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
+private val TextSecondary: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
+private val DividerSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+private val SurfaceSoft: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
+
+/** 卡片底色：夜间换成深灰板。 */
+private val CardBg: Color
+    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 
 @Composable
 fun HealthScreen(
@@ -78,7 +87,7 @@ fun HealthScreen(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(CardBg)
                     .border(1.dp, DividerSoft, CircleShape)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
@@ -137,13 +146,34 @@ fun HealthScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .background(Color.White, RoundedCornerShape(16.dp))
+                .background(CardBg, RoundedCornerShape(16.dp))
                 .border(1.dp, DividerSoft, RoundedCornerShape(16.dp))
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
             capabilities.forEach { (label, ok) ->
                 CapabilityRow(label = label, available = ok)
             }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .background(SurfaceSoft, RoundedCornerShape(14.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("模拟模式", fontSize = 13.sp, color = TextPrimary)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "当前用演示数据跑界面，通知监听与拦截尚未接真机系统",
+                    fontSize = 11.sp,
+                    color = TextSecondary,
+                )
+            }
+            Text("已开启", fontSize = 11.sp, color = AlertOrange, fontWeight = FontWeight.Medium)
         }
 
         if (healthState.limitations.isNotEmpty()) {

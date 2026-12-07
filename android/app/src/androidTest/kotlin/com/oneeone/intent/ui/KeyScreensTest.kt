@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.feature.inbox.InboxDetailScreen
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionResult
@@ -53,22 +54,28 @@ class KeyScreensTest {
     }
 
     @Test
-    fun developer_screen_shows_preferences() {
+    fun detail_reason_card_collapsed_shows_reason_only() {
         rule.setContent {
             IntentTheme {
-                DeveloperScreen(
-                    rememberTime = "08:00",
-                    preferenceTone = "balanced",
-                    onSetRememberTime = {},
-                    onSetPreferenceTone = {},
-                    onBack = {},
-                )
+                InboxDetailScreen(record = sampleRecord("包裹状态更新"), onBack = {})
             }
         }
-        rule.onNodeWithText("每天几点提醒").assertIsDisplayed()
-        rule.onNodeWithText("消息更倾向").assertIsDisplayed()
-        rule.onNodeWithText("只看重要的").assertIsDisplayed()
-        rule.onNodeWithText("接入 AI").assertIsDisplayed()
+        rule.onNodeWithText("处理原因").assertIsDisplayed()
+        rule.onNodeWithText("命中启用的规则", substring = true).assertIsDisplayed()
+        // 收起时只留一句原因，展开才有的两行不出现
+        rule.onNodeWithText("依据").assertDoesNotExist()
+    }
+
+    @Test
+    fun detail_reason_card_expands_to_rule_and_basis() {
+        rule.setContent {
+            IntentTheme {
+                InboxDetailScreen(record = sampleRecord("包裹状态更新"), onBack = {})
+            }
+        }
+        rule.onNodeWithText("处理原因").performClick()
+        rule.onNodeWithText("命中规则").assertIsDisplayed()
+        rule.onNodeWithText("本地规则判断，不上传通知内容").assertIsDisplayed()
     }
 
     @Test

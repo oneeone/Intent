@@ -4,22 +4,40 @@
   "title": "NotificationEnvelope",
   "type": "object",
   "additionalProperties": false,
-  "required": ["eventId", "notificationKey", "packageName", "postedAtEpochMillis", "title", "content", "categoryHint", "sensitiveSignals"],
+  "required": ["eventId", "notificationKey", "packageName", "postedAtEpochMillis", "title", "content"],
   "properties": {
     "eventId": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "notificationKey": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "notificationKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(android|fake)\\|.+",
+      "description": "用于通知去重的稳定来源键。真实通知格式为 android|<StatusBarNotification.key>；系统 key 缺失时使用 android|<packageName>|<userId>|<notificationId>|<tag>；Fake 通知格式为 fake|<scenario>|<sequence>。同一通知重复投递或更新时必须保持不变，不得包含当前时间或随机数。"
+    },
     "packageName": { "type": "string", "minLength": 1, "maxLength": 200 },
     "channelId": { "type": ["string", "null"], "maxLength": 100 },
     "postedAtEpochMillis": { "type": "integer", "minimum": 0 },
-    "title": { "type": "string", "maxLength": 120 },
-    "content": { "type": "string", "maxLength": 1000 },
+    "title": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "允许为空字符串，表示来源没有提供标题；下游必须按字段缺失处理。"
+    },
+    "content": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "允许为空字符串，表示来源没有提供正文；title 与 content 同时为空时，本地安全策略必须强制 PROTECT。"
+    },
     "categoryHint": {
       "type": "string",
-      "enum": ["OTP", "FINANCE", "HUMAN_MESSAGE", "LOGISTICS", "PROMOTION", "SYSTEM", "UNKNOWN"]
+      "enum": ["OTP", "FINANCE", "HUMAN_MESSAGE", "LOGISTICS", "PROMOTION", "SYSTEM", "UNKNOWN"],
+      "default": "UNKNOWN",
+      "description": "可选的来源侧分类提示；省略或无法判断时按 UNKNOWN 处理，不代表最终决策。"
     },
     "sensitiveSignals": {
       "type": "array",
       "uniqueItems": true,
+      "default": [],
+      "description": "可选的敏感信号标签集合；省略时按空集合处理，不得在此字段保存敏感原文。",
       "items": { "type": "string", "enum": ["OTP", "PHONE", "ID_CARD", "BANK_CARD", "ORDER_ID", "AMOUNT", "ADDRESS", "PERSON_NAME"] }
     },
     "hasOpenAction": { "type": "boolean", "default": false }

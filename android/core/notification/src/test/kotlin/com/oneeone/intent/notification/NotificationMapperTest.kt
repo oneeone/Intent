@@ -111,13 +111,47 @@ class NotificationMapperTest {
             ),
         )
 
-        assertEquals("unknown|notification", envelope.notificationKey)
+        assertEquals("android|unknown", envelope.notificationKey)
         assertEquals("unknown.package", envelope.packageName)
         assertEquals(0, envelope.postedAtEpochMillis)
     }
 
+    @Test
+    fun `source notification key uses the documented android format`() {
+        val key = mapper.stableNotificationKey(
+            sourceKey = "0|com.example.chat|42|message|10001",
+            packageName = "com.example.chat",
+            userId = 0,
+            notificationId = 42,
+            tag = "message",
+        )
+
+        assertEquals("android|0|com.example.chat|42|message|10001", key)
+    }
+
+    @Test
+    fun `fallback notification key is stable and excludes posting time`() {
+        val first = mapper.stableNotificationKey(
+            sourceKey = null,
+            packageName = "com.example.chat",
+            userId = 0,
+            notificationId = 42,
+            tag = "message",
+        )
+        val repeated = mapper.stableNotificationKey(
+            sourceKey = " ",
+            packageName = "com.example.chat",
+            userId = 0,
+            notificationId = 42,
+            tag = "message",
+        )
+
+        assertEquals("android|com.example.chat|0|42|message", first)
+        assertEquals(first, repeated)
+    }
+
     private fun snapshot(
-        notificationKey: String = "source|key",
+        notificationKey: String = "android|source|key",
         packageName: String = "com.example.source",
         channelId: String? = null,
         postedAtEpochMillis: Long = FIXED_TIME,

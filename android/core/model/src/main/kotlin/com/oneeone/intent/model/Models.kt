@@ -8,6 +8,8 @@ package com.oneeone.intent.model
  * fill title/content with an empty string when the source does not expose a
  * field; consumers must treat those values as missing data rather than as a
  * matching keyword. [postedAtEpochMillis] is Unix epoch time in milliseconds.
+ * [categoryHint] and [sensitiveSignals] are optional hints in the serialized
+ * contract and use their Kotlin defaults when omitted.
  */
 data class NotificationEnvelope(
     val eventId: String,

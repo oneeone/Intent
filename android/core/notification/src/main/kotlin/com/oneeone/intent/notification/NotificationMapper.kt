@@ -28,8 +28,13 @@ class NotificationMapper(
         val notification = sbn.notification
         val extras = notification.extras
         val packageName = sbn.packageName.takeUnless { it.isBlank() } ?: UNKNOWN_PACKAGE_NAME
-        val notificationKey = sbn.key.takeUnless { it.isBlank() }
-            ?: "$packageName|${sbn.id}|${sbn.tag.orEmpty()}|${sbn.postTime}"
+        val notificationKey = stableNotificationKey(
+            sourceKey = sbn.key,
+            packageName = packageName,
+            userId = sbn.userId,
+            notificationId = sbn.id,
+            tag = sbn.tag,
+        )
 
         return map(
             RawNotificationSnapshot(
@@ -79,6 +84,21 @@ class NotificationMapper(
             sensitiveSignals = sensitiveSignals,
             hasOpenAction = snapshot.hasOpenAction,
         )
+    }
+
+    internal fun stableNotificationKey(
+        sourceKey: String?,
+        packageName: String,
+        userId: Int,
+        notificationId: Int,
+        tag: String?,
+    ): String {
+        val stableSourceKey = sourceKey?.trim().orEmpty()
+        if (stableSourceKey.isNotEmpty()) return "android|$stableSourceKey".take(NOTIFICATION_KEY_LIMIT)
+
+        val stablePackageName = packageName.normalized(PACKAGE_NAME_LIMIT).ifBlank { UNKNOWN_PACKAGE_NAME }
+        return "android|$stablePackageName|$userId|$notificationId|${tag.orEmpty()}"
+            .take(NOTIFICATION_KEY_LIMIT)
     }
 
     private fun selectContent(snapshot: RawNotificationSnapshot): String = sequenceOf(
@@ -142,7 +162,7 @@ class NotificationMapper(
         const val TITLE_LIMIT = 120
         const val CONTENT_LIMIT = 1000
         const val UNKNOWN_PACKAGE_NAME = "unknown.package"
-        const val FALLBACK_NOTIFICATION_KEY = "unknown|notification"
+        const val FALLBACK_NOTIFICATION_KEY = "android|unknown"
 
         val AMOUNT_PATTERN = Regex("[¥￥$]\\s*\\d")
         val PHONE_PATTERN = Regex("(?<!\\d)1[3-9]\\d{9}(?!\\d)")

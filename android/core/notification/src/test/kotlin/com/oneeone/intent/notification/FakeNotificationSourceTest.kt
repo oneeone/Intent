@@ -32,6 +32,7 @@ class FakeNotificationSourceTest {
 
         assertTrue(envelopes.all { it.eventId.length in 1..64 })
         assertTrue(envelopes.all { it.notificationKey.length in 1..256 })
+        assertTrue(envelopes.all { it.notificationKey.startsWith("fake|") })
         assertTrue(envelopes.all { it.packageName.length in 1..200 })
         assertTrue(envelopes.all { it.channelId == null || it.channelId!!.length <= 100 })
         assertTrue(envelopes.all { it.postedAtEpochMillis >= 0 })

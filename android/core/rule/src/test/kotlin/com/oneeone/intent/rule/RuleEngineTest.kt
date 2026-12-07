@@ -246,4 +246,121 @@ class RuleEngineTest {
     }
 
     // endregion
+
+    // region 排序与确定性
+
+    @Test
+    fun `same priority prefers the newer version`() {
+        val older = Rule(
+            "rule",
+            "旧版本",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ARCHIVE,
+            priority = 50,
+            version = 1,
+        )
+        val newer = older.copy(action = DecisionAction.ALERT, version = 2)
+
+        val result = engineAt(12, 0).decide(envelope, listOf(older, newer))
+
+        assertEquals("rule", result.matchedRuleId)
+        assertEquals(DecisionAction.ALERT, result.action)
+    }
+
+    @Test
+    fun `same priority and version falls back to id order`() {
+        val a = Rule(
+            "rule-a",
+            "甲",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ARCHIVE,
+            priority = 50,
+        )
+        val b = Rule(
+            "rule-b",
+            "乙",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ALERT,
+            priority = 50,
+        )
+
+        // 输入顺序反过来，结果也必须一样
+        assertEquals("rule-a", engineAt(12, 0).decide(envelope, listOf(a, b)).matchedRuleId)
+        assertEquals("rule-a", engineAt(12, 0).decide(envelope, listOf(b, a)).matchedRuleId)
+    }
+
+    @Test
+    fun `disabled rule never wins`() {
+        val disabled = Rule(
+            "disabled",
+            "已停用",
+            enabled = false,
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ALERT,
+            priority = 100,
+        )
+
+        val result = engineAt(12, 0).decide(envelope, listOf(disabled))
+
+        assertNull(result.matchedRuleId)
+        assertEquals(RuleEngine.NO_RULE_PROTECTED, result.reasonCode)
+    }
+
+    // endregion
+
+    // region 原因码
+
+    @Test
+    fun `plain rule reports the generic reason code`() {
+        val rule = Rule(
+            "plain",
+            "朴素规则",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ALERT,
+        )
+
+        assertEquals(RuleEngine.RULE_MATCHED, engineAt(12, 0).decide(envelope, listOf(rule)).reasonCode)
+    }
+
+    @Test
+    fun `rule with time window reports the time window reason code`() {
+        val rule = Rule(
+            "timed",
+            "限时规则",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ALERT,
+            timeWindow = TimeWindow(startMinute = 9 * 60, endMinute = 18 * 60),
+        )
+
+        assertEquals(RuleEngine.RULE_TIME_WINDOW, engineAt(12, 0).decide(envelope, listOf(rule)).reasonCode)
+    }
+
+    @Test
+    fun `rule with exceptions reports the exception reason code`() {
+        val rule = Rule(
+            "narrow",
+            "带例外规则",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ALERT,
+            exceptions = RuleExceptions(titleKeywords = setOf("妈妈")),
+        )
+
+        assertEquals(RuleEngine.RULE_WITH_EXCEPTIONS, engineAt(12, 0).decide(envelope, listOf(rule)).reasonCode)
+    }
+
+    @Test
+    fun `time window wins over exceptions when both present`() {
+        val rule = Rule(
+            "both",
+            "时间窗加例外",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ALERT,
+            timeWindow = TimeWindow(startMinute = 9 * 60, endMinute = 18 * 60),
+            exceptions = RuleExceptions(titleKeywords = setOf("妈妈")),
+        )
+
+        assertEquals(RuleEngine.RULE_TIME_WINDOW, engineAt(12, 0).decide(envelope, listOf(rule)).reasonCode)
+    }
+
+    // endregion
 }

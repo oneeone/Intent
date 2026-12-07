@@ -64,6 +64,13 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE notificationKey = :key LIMIT 1")
     suspend fun findByKey(key: String): NotificationEntity?
 
+    /**
+     * 按 eventId 反查。eventId 不唯一（同一事件理论上可能对应多条被覆盖的记录），
+     * 取决策时间最新的一条，避免详情页拿到旧数据。
+     */
+    @Query("SELECT * FROM notifications WHERE eventId = :eventId ORDER BY decidedAtEpochMillis DESC LIMIT 1")
+    suspend fun findByEventId(eventId: String): NotificationEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(record: NotificationEntity)
 
@@ -81,6 +88,9 @@ interface NotificationDao {
 class RoomNotificationRepository(private val dao: NotificationDao) : NotificationRepository {
     override fun observeRecords(): Flow<List<NotificationRecord>> =
         dao.observeAll().map { entities -> entities.map(NotificationEntity::toDomain) }
+
+    override suspend fun getByEventId(eventId: String): NotificationRecord? =
+        dao.findByEventId(eventId)?.toDomain()
 
     override suspend fun save(record: NotificationRecord) = dao.upsert(record.toEntity())
 

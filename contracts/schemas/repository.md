@@ -33,6 +33,7 @@ interface RuleRepository {
 ```kotlin
 interface NotificationRepository {
     fun observeRecords(): Flow<List<NotificationRecord>>
+    suspend fun getByEventId(eventId: String): NotificationRecord?
     suspend fun save(record: NotificationRecord)
     suspend fun clear()
 }
@@ -41,8 +42,11 @@ interface NotificationRepository {
 | 方法 | 语义 |
 |---|---|
 | `observeRecords()` | 返回全量通知记录流，按决策时间倒序，最新在前 |
+| `getByEventId(eventId)` | 按事件 ID 反查单条记录，未命中返回 `null`。同时存在多条时取决策时间最新的一条 |
 | `save(record)` | 按 `notificationKey` 去重写入。同一条通知重投时 `eventId` 可能变化，但 `notificationKey` 稳定，因此以后者为准 |
 | `clear()` | 清空全部记录，用于设置页的「清空收纳箱」 |
+
+`getByEventId` 的语义边界需要说明：它是按事件反查，不是按通知反查。同一通知被系统重投后，旧记录会被 `save` 按 `notificationKey` 覆盖，旧 `eventId` 随之失效，用该 `eventId` 调用本方法返回 `null`。这是去重策略的直接后果，不属于异常。界面侧若持有列表项实时刷新的 `eventId`，不会遇到这种情况。
 
 ## 两种实现
 
@@ -55,16 +59,17 @@ interface NotificationRepository {
 
 ## 当前边界
 
-- 还没有分页。通知记录一次性全量返回，量级上千之前够用。分页接口若后续需要，新增方法而不是改 `observeRecords` 签名
+- 还没有分页。C 已确认首批数据量不大，暂不需要；后续若需要，新增方法而不是改 `observeRecords` 签名
+- 规则列表按启用状态筛选由 C 在界面层完成，DAO 不提供该过滤
 - 还没有按条件查询。`B-W2-02` 要加「规则快照、历史查询」，届时会新增方法，本文档同步更新
-- 数据库版本当前为 3，`rules` 与 `notifications` 两张表。迁移脚本在 `B-W3-02` 补齐
+- 数据库版本当前为 3，`rules` 与 `notifications` 两张表。迁移在 `B-W3-02` 补齐
 
-## C 需要确认的
+## W1-D3 确认结果
 
-下面三件事决定接口是否要扩，请在 W1-D3 内回复：
+C 于 W1-D3 回复如下，据此冻结：
 
-1. 收纳箱页面是否需要分页，一次最多显示多少条
-2. 规则列表是否需要按启用状态筛选，如果需要，「只看已启用」在 DAO 里做还是拿到全量后在界面筛
-3. 通知详情页需要按 `eventId` 反查单条记录吗，还是从列表里带过去就够
+1. 分页：暂不做，数据量不大
+2. 规则列表按启用状态筛选：需要，在界面层实现
+3. 通知详情按 `eventId` 反查：需要，已新增 `getByEventId(eventId)`
 
-如果三条都是「不需要」，本契约按上述签名冻结，不再改动。
+三条确认中第 3 条产生了接口扩充。`getByEventId` 属新增方法，`observeRecords` 签名未变，符合「冻结后允许追加」的规则。

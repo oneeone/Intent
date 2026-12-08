@@ -2,8 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://intent.example/schemas/notification-envelope.schema.json",
   "title": "NotificationEnvelope",
+  "description": "通知领域对象 V1。已声明字段保持严格约束，同时允许未来增加可选字段；新增字段必须同步 Kotlin 模型、样例、Fake/Mock 与契约文档。",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["eventId", "notificationKey", "packageName", "postedAtEpochMillis", "title", "content"],
   "properties": {
     "eventId": { "type": "string", "minLength": 1, "maxLength": 64 },
@@ -20,12 +21,12 @@
     "title": {
       "type": "string",
       "maxLength": 120,
-      "description": "允许为空字符串，表示来源没有提供标题；下游必须按字段缺失处理。"
+      "description": "允许为空字符串；空字符串表示来源没有提供标题，下游必须按字段缺失处理。"
     },
     "content": {
       "type": "string",
       "maxLength": 1000,
-      "description": "允许为空字符串，表示来源没有提供正文；title 与 content 同时为空时，本地安全策略必须强制 PROTECT。"
+      "description": "允许为空字符串；空字符串表示来源没有提供正文。title 与 content 同时为空时，本地安全策略必须强制 PROTECT。"
     },
     "categoryHint": {
       "type": "string",
@@ -37,7 +38,7 @@
       "type": "array",
       "uniqueItems": true,
       "default": [],
-      "description": "可选的敏感信号标签集合；省略时按空集合处理，不得在此字段保存敏感原文。",
+      "description": "可选的敏感信号标签集合；省略时按空集合处理，不得在此字段保存敏感原文。契约允许全部 8 种枚举；当前 NotificationMapper 覆盖 OTP、PHONE、ID_CARD、BANK_CARD、ORDER_ID、AMOUNT，ADDRESS 与 PERSON_NAME 暂不自动检测。",
       "items": { "type": "string", "enum": ["OTP", "PHONE", "ID_CARD", "BANK_CARD", "ORDER_ID", "AMOUNT", "ADDRESS", "PERSON_NAME"] }
     },
     "hasOpenAction": { "type": "boolean", "default": false }

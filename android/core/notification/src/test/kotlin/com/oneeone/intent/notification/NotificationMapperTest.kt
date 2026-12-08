@@ -82,6 +82,19 @@ class NotificationMapperTest {
     }
 
     @Test
+    fun `phone id card and order id signals are detected`() {
+        val envelope = mapper.map(
+            snapshot(
+                content = "联系电话 13812345678，身份证 11010519491231002X，订单号 ABCD-123456",
+            ),
+        )
+
+        assertTrue(SensitiveSignal.PHONE in envelope.sensitiveSignals)
+        assertTrue(SensitiveSignal.ID_CARD in envelope.sensitiveSignals)
+        assertTrue(SensitiveSignal.ORDER_ID in envelope.sensitiveSignals)
+    }
+
+    @Test
     fun `platform and keyword hints cover normal notification categories`() {
         assertEquals(
             NotificationCategory.HUMAN_MESSAGE,

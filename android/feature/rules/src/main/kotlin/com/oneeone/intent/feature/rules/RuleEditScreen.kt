@@ -45,28 +45,29 @@ import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.Rule
 
 private val BrandIndigo: Color
-    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
+    get() = Color(com.oneeone.intent.feature.common.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0F9D82)
 private val AlertOrange = Color(0xFFE0602A)
 private val ProtectGreen = Color(0xFF118A72)
 private val TextPrimary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF1B1D2B)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF1B1D2B)
 private val TextSecondary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF6B7086)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF6B7086)
 /** 卡片底色：夜间换成深灰板。 */
 private val CardBg: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 
 private val DividerSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFE7E9F2)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFE7E9F2)
 private val FieldSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
 
 @Composable
 fun RuleEditScreen(
     rule: Rule?,
     onSave: (Rule) -> Unit,
     onBack: () -> Unit,
+    isNew: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (rule == null) {
@@ -97,7 +98,7 @@ fun RuleEditScreen(
         ) {
             TextButton(onClick = onBack) { Text("← 返回", fontSize = 14.sp, color = BrandIndigo) }
             Spacer(Modifier.weight(1f))
-            Text("修改规则", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            Text(if (isNew) "新建规则" else "修改规则", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.padding(horizontal = 16.dp))
         }
@@ -225,6 +226,13 @@ fun RuleEditScreen(
             }
 
             Spacer(Modifier.height(22.dp))
+            // 没有任何条件的规则会命中全部通知，等于替用户静音了整个手机，不给保存
+            val hasCondition = packages.isNotEmpty() || keywordText.isNotBlank() ||
+                categories.isNotEmpty() || customCategory.isNotBlank()
+            if (isNew && !hasCondition) {
+                Text("至少指定一个应用、关键词或分类，否则这条规则会命中所有通知。", fontSize = 12.sp, color = AlertOrange)
+                Spacer(Modifier.height(8.dp))
+            }
             Button(
                 onClick = {
                     onSave(
@@ -246,10 +254,11 @@ fun RuleEditScreen(
                     )
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
+                enabled = !isNew || hasCondition,
                 colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                Text("保存修改", fontSize = 15.sp)
+                Text(if (isNew) "保存并启用" else "保存修改", fontSize = 15.sp)
             }
             Spacer(Modifier.height(24.dp))
         }

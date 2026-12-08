@@ -32,6 +32,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,9 +47,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -65,6 +70,8 @@ import com.oneeone.intent.feature.onboarding.OnboardingScreen
 import com.oneeone.intent.feature.rules.RuleCreateScreen
 import com.oneeone.intent.feature.rules.RuleEditScreen
 import com.oneeone.intent.feature.rules.RulesScreen
+import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.Rule
 import com.oneeone.intent.ui.AssistantScreen
 import com.oneeone.intent.ui.CorrectionScreen
 import com.oneeone.intent.ui.CustomScreen
@@ -73,8 +80,11 @@ import com.oneeone.intent.ui.CompletedScreen
 import com.oneeone.intent.ui.HelpScreen
 import com.oneeone.intent.ui.HomeScreen
 import com.oneeone.intent.ui.IntentTheme
+import com.oneeone.intent.ui.hasNotificationAccess
+import com.oneeone.intent.ui.openNotificationAccessSettings
 import com.oneeone.intent.ui.LoginScreen
 import com.oneeone.intent.ui.PrivacyScreen
+import com.oneeone.intent.ui.PrivacySettingsScreen
 import com.oneeone.intent.ui.ProfileScreen
 import com.oneeone.intent.ui.SettingsScreen
 import com.oneeone.intent.ui.TourOverlay
@@ -104,7 +114,7 @@ private val tourSteps = listOf(
     TourStep("rules", "rules.card", "规则卡片", "每张卡片对应一条规则，显示适用应用与处理方式；长按卡片可临时停用，右侧开关控制启用状态。"),
     TourStep("assistant", "ai.input", "对话设置", "在输入框中描述需求，例如「外卖通知不要收纳」；Intent 给出处理方案，确认后生成规则。"),
     TourStep("assistant", "ai.correct", "纠错入口", "若判断结果有误，可在此说明正确的处理方式；反馈记录可在「我的 - 纠错记录」中查看。"),
-    TourStep("inbox", "inbox.filters", "通知筛选", "按处理方式分为全部、保护、提醒、收纳四类；向左滑动单条通知可标记为完成。"),
+    TourStep("inbox", "inbox.filters", "通知筛选", "顶部两个入口：左边按应用筛选，中间按处理结果筛选，点开后在弹窗里选；向左滑动单条通知可标记为完成。"),
     TourStep("inbox", "inbox.add", "手动添加", "点击「＋」可手动添加一条通知，用于验证 Intent 的处理结果。"),
     TourStep("profile", "profile.custom", "用户自定义", "在 Intent 中生成的设置会在此逐条列出，仅供查看，不可修改。"),
     TourStep("profile", "profile.colorcard", "主题与色卡", "可选择白日或夜间主题；点击色卡即切换全局配色，右侧圆钮为取色盘，支持自定义颜色。"),
@@ -183,6 +193,21 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val customEntries by mainViewModel.customEntries.collectAsStateWithLifecycle()
     val accentHistory by mainViewModel.accentHistory.collectAsStateWithLifecycle()
     val aiCorrections by mainViewModel.aiCorrections.collectAsStateWithLifecycle()
+    val cloudAiEnabled by mainViewModel.cloudAiEnabled.collectAsStateWithLifecycle()
+    val retentionDays by mainViewModel.retentionDays.collectAsStateWithLifecycle()
+
+    // 通知访问权限要按真实状态判断：Fake 的健康状态里这一项恒为 true，
+    // 但用户实际没勾过「通知使用权」，首页若照 Fake 显示就成了骗人的「保护中」。
+    val uiContext = LocalContext.current
+    var accessGranted by remember { mutableStateOf(hasNotificationAccess(uiContext)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, uiContext) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) accessGranted = hasNotificationAccess(uiContext)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // 仅调试：收到调试广播里的文字后，直接带进新建规则页（release 包不会注册这个广播）
     val debugText by DebugInput.text.collectAsState()
@@ -288,6 +313,9 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     nickname = nickname,
                     handledToday = handledToday,
                     onToggleProtection = mainViewModel::toggleProtection,
+                    accessGranted = accessGranted,
+                    onOpenPermission = { openNotificationAccessSettings(uiContext) },
+                    onOpenHealth = { navController.navigate("health") },
                     onOpenRules = { navController.navigate("rules") },
                onOpenInbox = { navController.navigate("inbox") },
                     onOpenCompleted = { navController.navigate("profile/completed") },
@@ -317,11 +345,32 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 RulesScreen(
                     rules = rules,
                     onCreateRule = { navController.navigate("rules/create") },
+                    onManualCreate = { navController.navigate("rules/manual") },
                     onToggleRule = mainViewModel::toggleRule,
                     onDeleteRule = mainViewModel::deleteRule,
                     onEditRule = { rule -> navController.navigate("rules/edit/${rule.id}") },
                     hitCounts = ruleHitCounts,
                     onAnchor = { name, rect -> anchors[name] = rect },
+                )
+            }
+            composable("rules/manual") {
+                // 手动新建：先摆一条空白规则在编辑页里，保存后才真正进仓库，中途返回不留空壳
+                val blank = remember {
+                    Rule(
+                        id = "rule-${System.currentTimeMillis()}",
+                        name = "新规则",
+                        action = DecisionAction.SILENCE,
+                        priority = 50,
+                    )
+                }
+                RuleEditScreen(
+                    rule = blank,
+                    isNew = true,
+                    onSave = { created ->
+                        mainViewModel.saveManualRule(created)
+                        navController.popBackStack()
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(
@@ -374,6 +423,17 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     onBack = { navController.popBackStack() },
                     ruleName = record?.decision?.matchedRuleId?.let { id ->
                         rules.firstOrNull { it.id == id }?.name
+                    },
+                    ruleId = record?.decision?.matchedRuleId,
+                    corrected = record?.let { correctedIds.contains(it.decision.eventId) } == true,
+                    onCorrect = { toAction, reason, note ->
+                        record?.let { mainViewModel.correctDecision(it, toAction, reason, note) }
+                    },
+                    onOpenRuleEdit = { id -> navController.navigate("rules/edit/$id") },
+                    onCreateRule = { text ->
+                        prefill = text
+                        mainViewModel.proposeRule(text)
+                        navController.navigate("rules/create") { launchSingleTop = true }
                     },
                 )
             }
@@ -448,6 +508,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     onClearCache = mainViewModel::clearCache,
                     onLogout = mainViewModel::logout,
                     onOpenPrivacy = { navController.navigate("profile/privacy") },
+                    onOpenPrivacySettings = { navController.navigate("profile/privacy/settings") },
                     onOpenHealth = { navController.navigate("health") },
                     onOpenCorrection = { navController.navigate("profile/correction") },
                     onBack = { navController.popBackStack() },
@@ -463,12 +524,29 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             composable("profile/privacy") {
                 PrivacyScreen(onBack = { navController.popBackStack() })
             }
+            composable("profile/privacy/settings") {
+                PrivacySettingsScreen(
+                    cloudAiEnabled = cloudAiEnabled,
+                    onCloudAiChange = mainViewModel::setCloudAi,
+                    retentionDays = retentionDays,
+                    onRetentionChange = mainViewModel::setRetentionDays,
+                    onExport = {
+                        val file = ExportBundle.write(uiContext, mainViewModel.exportJson())
+                        ExportBundle.share(uiContext, file)
+                        file.name
+                    },
+                    onClearLocalData = mainViewModel::clearLocalData,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable("health") {
                 HealthScreen(
                     healthState = healthState,
                     onToggleProtection = mainViewModel::toggleProtection,
                     onRefresh = mainViewModel::refreshHealth,
                     onBack = { navController.popBackStack() },
+                    accessGranted = accessGranted,
+                    onOpenPermission = { openNotificationAccessSettings(uiContext) },
                 )
             }
         }

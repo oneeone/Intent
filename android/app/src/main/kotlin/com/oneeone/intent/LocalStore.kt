@@ -1,6 +1,7 @@
 package com.oneeone.intent
 
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.feature.inbox.CorrectionReason
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DayOfWeek
 import com.oneeone.intent.model.DecisionAction
@@ -185,6 +186,66 @@ object LocalStore {
                 .mapNotNull { enumOf<NotificationCategory>(it) }
                 .toSet(),
             titleKeywords = stringArray(item.optJSONArray("titles")).toSet(),
+        )
+    }
+
+    // endregion
+
+    // region 纠错记录
+
+    /** 纠错记录按 IF-08 的 CorrectionEvent 存，字段名与 schema 保持一致。 */
+    fun encodeCorrections(list: List<CorrectionEvent>): String {
+        val array = JSONArray()
+        list.forEach { event ->
+            array.put(
+                JSONObject().apply {
+                    put("correctionId", event.correctionId)
+                    put("eventId", event.eventId)
+                    put("correctedAtEpochMillis", event.correctedAtEpochMillis)
+                    put("fromAction", event.fromAction.name)
+                    put("toAction", event.toAction.name)
+                    put("reason", event.reason.name)
+                    event.reasonNote?.let { put("reasonNote", it) }
+                    event.source?.let { put("source", it.name) }
+                    event.matchedRuleId?.let { put("matchedRuleId", it) }
+                    event.categoryHint?.let { put("categoryHint", it.name) }
+                    put("sensitiveSignals", JSONArray(event.sensitiveSignals.map { it.name }))
+                    event.appVersionName?.let { put("appVersionName", it) }
+                    event.ruleDraftVersion?.let { put("ruleDraftVersion", it) }
+                },
+            )
+        }
+        return array.toString()
+    }
+
+    fun decodeCorrections(raw: String?): List<CorrectionEvent> = runCatching {
+        if (raw.isNullOrBlank()) return emptyList()
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { index -> decodeCorrection(array.optJSONObject(index)) }
+    }.getOrDefault(emptyList())
+
+    private fun decodeCorrection(item: JSONObject?): CorrectionEvent? {
+        if (item == null) return null
+        val id = item.optString("correctionId").takeIf { it.isNotBlank() } ?: return null
+        val from = enumOf<DecisionAction>(item.optString("fromAction")) ?: return null
+        val to = enumOf<DecisionAction>(item.optString("toAction")) ?: return null
+        val reason = enumOf<CorrectionReason>(item.optString("reason")) ?: CorrectionReason.OTHER
+        return CorrectionEvent(
+            correctionId = id,
+            eventId = item.optString("eventId"),
+            correctedAtEpochMillis = item.optLong("correctedAtEpochMillis", 0L),
+            fromAction = from,
+            toAction = to,
+            reason = reason,
+            reasonNote = item.optString("reasonNote").ifBlank { null },
+            source = enumOf<DecisionSource>(item.optString("source")),
+            matchedRuleId = item.optString("matchedRuleId").ifBlank { null },
+            categoryHint = enumOf<NotificationCategory>(item.optString("categoryHint")),
+            sensitiveSignals = stringArray(item.optJSONArray("sensitiveSignals"))
+                .mapNotNull { enumOf<SensitiveSignal>(it) }
+                .toSet(),
+            appVersionName = item.optString("appVersionName").ifBlank { null },
+            ruleDraftVersion = item.optInt("ruleDraftVersion", 0).takeIf { it > 0 },
         )
     }
 

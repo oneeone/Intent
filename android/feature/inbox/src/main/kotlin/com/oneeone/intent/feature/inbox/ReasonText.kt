@@ -1,5 +1,9 @@
 package com.oneeone.intent.feature.inbox
 
+import com.oneeone.intent.model.ConfidenceLevel
+import com.oneeone.intent.model.DecisionSource
+import com.oneeone.intent.model.RiskLevel
+
 /**
  * 决策原因码的端上文案。
  *
@@ -28,6 +32,33 @@ fun reasonSentence(code: String): String = when {
     code == "SAFETY_GUARD" -> "安全兜底介入，按保护处理"
     code == "MANUAL_ADD" -> "在收纳箱里手动添加的记录"
     else -> "按默认策略处理"
+}
+
+/** 判断来源（decision.source）：这条结果是谁下的、通知内容有没有离开本机。 */
+fun sourceSentence(source: DecisionSource): String = when (source) {
+    DecisionSource.SAFETY_POLICY ->
+        "安全策略：高风险或关键字段缺失的通知不进入规则匹配，直接按保护处理"
+    DecisionSource.LOCAL_RULE ->
+        "本地规则：应用、关键词和优先级都在本机匹配，通知正文不上传"
+    DecisionSource.CLOUD_SUGGESTION ->
+        "云端建议：只上传脱敏文本，返回的结论再经本机风险校验后才采用"
+    DecisionSource.DEFAULT_POLICY ->
+        "默认策略：没有命中任何规则时的兜底判断，结果偏向保护"
+}
+
+/** 置信等级（decision.confidence）：这条判断有多确定。 */
+fun confidenceSentence(level: ConfidenceLevel): String = when (level) {
+    ConfidenceLevel.HIGH -> "高：应用与关键词明确，规则条件完整命中"
+    ConfidenceLevel.MEDIUM -> "中：只命中部分条件，结论来自推断而非完整匹配"
+    ConfidenceLevel.LOW -> "低：字段不全或语义不明确，一律按保护处理"
+}
+
+/** 风险等级（decision.risk）：这条通知本身有多危险，和把握有多大是两件事。 */
+fun riskSentence(level: RiskLevel): String = when (level) {
+    RiskLevel.LOW -> "低：不含验证码、金额、证件等敏感特征"
+    RiskLevel.MEDIUM -> "中：带可识别字段，但不构成即时风险"
+    RiskLevel.HIGH -> "高：含验证码或金融类特征，按保护处理"
+    RiskLevel.CRITICAL -> "极高：多个敏感信号同时命中，强制保护"
 }
 
 /** 列表用的短标签；没有合适映射时返回 null，调用方不展示。 */

@@ -35,6 +35,7 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":feature:common"))
     implementation(project(":core:rule"))
     implementation(project(":core:safety"))
     implementation(project(":core:notification"))
@@ -64,6 +65,6 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

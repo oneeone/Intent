@@ -59,9 +59,6 @@ class RoomRuleRepository(private val dao: RuleDao) : RuleRepository {
 
 class InMemoryRuleRepository(initial: List<Rule> = emptyList()) : RuleRepository {
     private val rules = MutableStateFlow(initial)
-
-    /** 当前规则快照，落盘时用，避免 Flow 还没同步 */
-    val snapshot: List<Rule> get() = rules.value
     override fun observeRules(): Flow<List<Rule>> = rules.asStateFlow()
 
     override suspend fun save(rule: Rule) {

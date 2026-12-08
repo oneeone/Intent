@@ -153,6 +153,20 @@ fun AssistantScreen(
             if (messages.size == 1) {
                 item {
                     Column(modifier = Modifier.padding(top = 6.dp)) {
+                        Text(
+                            "说一句话，就能定一条规则",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "生成的规则会自动启用，之后想改条件、改处理方式，到「规则」页那条改就行。",
+                            fontSize = 11.sp,
+                            color = TextSecondary,
+                            lineHeight = 17.sp,
+                        )
+                        Spacer(Modifier.height(12.dp))
                         Text("不知道怎么说，点一句改改", fontSize = 11.sp, color = TextSecondary)
                         Spacer(Modifier.height(8.dp))
                         quickSays.forEach { sample ->
@@ -185,7 +199,7 @@ fun AssistantScreen(
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it.take(120) },
-                placeholder = { Text("", fontSize = 13.sp, color = TextSecondary) },
+                placeholder = { Text("说一句就能定规则，比如外卖通知全部静默", fontSize = 13.sp, color = TextSecondary) },
                 shape = RoundedCornerShape(14.dp),
                 maxLines = 3,
                 modifier = Modifier.weight(1f),

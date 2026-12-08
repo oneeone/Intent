@@ -10,15 +10,16 @@ import androidx.lifecycle.viewModelScope
 import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.feature.inbox.CorrectionReason
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionResult
 import com.oneeone.intent.model.DecisionSource
-import com.oneeone.intent.model.LocalDay
+import com.oneeone.intent.feature.common.LocalDay
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.NotificationEnvelope
-import com.oneeone.intent.model.PaletteFlags
+import com.oneeone.intent.feature.common.PaletteFlags
 import com.oneeone.intent.model.RiskLevel
 import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleDraft
@@ -45,6 +46,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Calendar
+
+/** 一天的毫秒数，保留周期按自然天算。 */
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+
+/** PRD 8 定的默认保留周期：5 天。 */
+const val DefaultRetentionDays = 5
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
@@ -227,6 +234,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 收纳箱里左滑标记完成的记录：通知键 -> 完成时间
     private val completedAt = MutableStateFlow(LocalStore.decodeCompleted(prefs.getString("store_${identity}_completed", null)))
 
+    /** 用户对判断的纠正，按账号各存一份；字段对齐 IF-08 的 CorrectionEvent。 */
+    private val _corrections = MutableStateFlow(
+        LocalStore.decodeCorrections(prefs.getString("store_${identity}_corrections", null)),
+    )
+    val corrections = _corrections.asStateFlow()
+
+    /** 云端 AI 分类开关，默认关闭；关着的时候疑难通知只在本机判，不上传正文。 */
+    private val _cloudAiEnabled = MutableStateFlow(prefs.getBoolean("cloud_ai", false))
+    val cloudAiEnabled = _cloudAiEnabled.asStateFlow()
+
+    /** 通知保留天数，默认 5 天（PRD 8）；0 表示不自动清理。 */
+    private val _retentionDays = MutableStateFlow(prefs.getInt("retention_days", DefaultRetentionDays))
+    val retentionDays = _retentionDays.asStateFlow()
+
     private val rawRecords = notificationRepository.observeRecords()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -235,9 +256,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         rawRecords,
         ruleRepository.observeRules(),
         completedAt,
-    ) { list, ruleList, done ->
+        _retentionDays,
+    ) { list, ruleList, done, days ->
         val priorityByRule = ruleList.associate { it.id to it.priority }
+        val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
         list.filterNot { done.containsKey(it.envelope.notificationKey) }
+            .filter { days <= 0 || it.envelope.postedAtEpochMillis >= cutoff }
             .sortedWith(
                 compareByDescending<NotificationRecord> { record ->
                     priorityByRule[record.decision.matchedRuleId] ?: defaultPriority(record.decision.action)
@@ -514,6 +538,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 手动填完一条规则直接保存启用，不经过 Intent，也不进「用户自定义」。 */
+    fun saveManualRule(rule: Rule) {
+        viewModelScope.launch {
+            ruleRepository.save(rule.copy(version = 1, enabled = true))
+            persistIdentity()
+        }
+    }
+
     fun simulateIncoming(scenario: FakeNotificationScenario = FakeNotificationScenario.OTP) {
         viewModelScope.launch {
             val envelope = FakeNotificationSource.create(
@@ -582,6 +614,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _message.value = null
     }
 
+    /** 云端 AI 分类开关：关掉之后疑难通知只在本机判，正文不离开设备。 */
+    fun setCloudAi(enabled: Boolean) {
+        _cloudAiEnabled.value = enabled
+        prefs.edit().putBoolean("cloud_ai", enabled).apply()
+    }
+
+    /** 保留周期：1/5/30 天或 0（不自动清理）。超过周期的通知不再出现在收纳箱。 */
+    fun setRetentionDays(days: Int) {
+        _retentionDays.value = days
+        prefs.edit().putInt("retention_days", days).apply()
+    }
+
+    /** 导出用的整包 JSON：规则、判断记录和纠错记录各一段。 */
+    fun exportJson(): String = ExportBundle.json(
+        rules = rules.value,
+        records = rawRecords.value,
+        corrections = _corrections.value,
+        cloudAiEnabled = _cloudAiEnabled.value,
+        retentionDays = _retentionDays.value,
+    )
+
+    /**
+     * 隐私设置里的「清除本机数据」：历史、处理结果和纠错记录按说明删除。
+     * 规则和账号留着，用户不用重建一套配置；收纳箱那次清空的口径不同，只清历史。
+     */
+    fun clearLocalData() {
+        viewModelScope.launch {
+            notificationRepository.clear()
+            completedAt.value = emptyMap()
+            _corrections.value = emptyList()
+            prefs.edit()
+                .putString(storeKey("records"), LocalStore.encodeRecords(emptyList()))
+                .putString(storeKey("completed"), LocalStore.encodeCompleted(emptyMap()))
+                .putString(storeKey("corrections"), LocalStore.encodeCorrections(emptyList()))
+                .putBoolean(storeKey("cleared"), true)
+                .putStringSet("ai_corrections", emptySet())
+                .putStringSet("corrected_ids", emptySet())
+                .apply()
+        }
+    }
+
     fun login(name: String) {
         val value = name.trim().ifBlank { "Intent 用户" }
         _nickname.value = value
@@ -612,8 +685,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun persistIdentity() {
         prefs.edit()
             .putString(storeKey("records"), LocalStore.encodeRecords(rawRecords.value))
-            .putString(storeKey("rules"), LocalStore.encodeRules(ruleRepository.snapshot))
+            .putString(storeKey("rules"), LocalStore.encodeRules(rules.value))
             .putString(storeKey("completed"), LocalStore.encodeCompleted(completedAt.value))
+            .putString(storeKey("corrections"), LocalStore.encodeCorrections(_corrections.value))
             .apply()
     }
 
@@ -632,6 +706,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
         val cleared = prefs.getBoolean(storeKey("cleared", id), false)
         completedAt.value = LocalStore.decodeCompleted(completedJson)
+        _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
 
         viewModelScope.launch {
             notificationRepository.clear()
@@ -806,6 +881,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val next = _correctedIds.value + eventId
         _correctedIds.value = next
         prefs.edit().putStringSet("corrected_ids", next).apply()
+    }
+
+    /**
+     * 记录一次纠正：动作要和原判断不同才会写；原因选「其他」时必须留下说明。
+     * 这里只落到本机，不联网；后续的规则建议由界面从这条记录里读出来。
+     */
+    fun correctDecision(
+        record: NotificationRecord,
+        toAction: DecisionAction,
+        reason: CorrectionReason,
+        note: String? = null,
+    ) {
+        val decision = record.decision
+        if (toAction == decision.action) return
+        val trimmedNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
+        if (reason == CorrectionReason.OTHER && trimmedNote == null) return
+        val event = CorrectionEvent(
+            correctionId = java.util.UUID.randomUUID().toString(),
+            eventId = decision.eventId,
+            correctedAtEpochMillis = System.currentTimeMillis(),
+            fromAction = decision.action,
+            toAction = toAction,
+            reason = reason,
+            reasonNote = trimmedNote,
+            source = decision.source,
+            matchedRuleId = decision.matchedRuleId,
+            categoryHint = record.envelope.categoryHint,
+            sensitiveSignals = record.envelope.sensitiveSignals,
+        )
+        val next = (_corrections.value + event).takeLast(200)
+        _corrections.value = next
+        prefs.edit().putString(storeKey("corrections"), LocalStore.encodeCorrections(next)).apply()
+        markCorrected(event.eventId)
     }
 
     private fun buildInitialRecords(): List<NotificationRecord> = FakeNotificationSource.samples().map { envelope ->

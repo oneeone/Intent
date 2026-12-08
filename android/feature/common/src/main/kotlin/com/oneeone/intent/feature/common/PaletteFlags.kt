@@ -1,4 +1,4 @@
-package com.oneeone.intent.model
+package com.oneeone.intent.feature.common
 
 /**
  * 主题开关的跨模块载体。

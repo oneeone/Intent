@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.model.DecisionAction
-import com.oneeone.intent.model.LocalDay
+import com.oneeone.intent.feature.common.LocalDay
 import com.oneeone.intent.model.NotificationCategory
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -70,25 +70,25 @@ import java.util.Locale
 import java.util.TimeZone
 
 private val BrandIndigo: Color
-    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
+    get() = Color(com.oneeone.intent.feature.common.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0EA08A)
 private val AlertOrange = Color(0xFFE8642F)
 private val SilentSlate = Color(0xFF64739B)
 private val ProtectGreen = Color(0xFF0E9B7E)
 private val TextPrimary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
 private val TextSecondary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
 private val DividerSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
 private val StrokeSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
 private val SurfaceSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
 
 /** 卡片底色：夜间换成深灰板。 */
 private val CardBg: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 
 private enum class InboxFilter(val label: String) {
     ALL("全部"),

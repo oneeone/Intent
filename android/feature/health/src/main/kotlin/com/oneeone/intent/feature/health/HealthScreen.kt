@@ -38,22 +38,22 @@ import com.oneeone.intent.model.HealthState
 
 
 private val BrandIndigo: Color
-    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
+    get() = Color(com.oneeone.intent.feature.common.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0EA08A)
 private val AlertOrange = Color(0xFFE8642F)
 private val ProtectGreen = Color(0xFF0E9B7E)
 private val TextPrimary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
 private val TextSecondary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
 private val DividerSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
 private val SurfaceSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
 
 /** 卡片底色：夜间换成深灰板。 */
 private val CardBg: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 
 @Composable
 fun HealthScreen(
@@ -61,14 +61,18 @@ fun HealthScreen(
     onToggleProtection: () -> Unit,
     onRefresh: () -> Unit,
     onBack: () -> Unit,
+    accessGranted: Boolean = true,
+    onOpenPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val running = healthState.appState == AppRunState.RUNNING || healthState.appState == AppRunState.DEGRADED
+    // 授权缺失比暂停更靠前：没授权时能力明细里的「通知访问」就是 false，别照 Fake 报 true
+    val state = if (!accessGranted) AppRunState.UNCONFIGURED else healthState.appState
+    val running = state == AppRunState.RUNNING || state == AppRunState.DEGRADED
     val capabilities = listOf(
-        "通知访问" to healthState.notificationAccessGranted,
+        "通知访问" to accessGranted,
         "免打扰策略" to healthState.policyAccessGranted,
         "通知发送" to healthState.notificationPostingGranted,
-        "监听连接" to healthState.listenerConnected,
+        "监听连接" to (accessGranted && healthState.listenerConnected),
         "系统预静音" to healthState.preSilenceAvailable,
         "代理提醒" to healthState.proxyAlertAvailable,
     )
@@ -118,17 +122,39 @@ fun HealthScreen(
         ) {
             Column {
                 Text(
-                    if (running) "运行正常" else "已暂停",
+                    when (state) {
+                        AppRunState.UNCONFIGURED -> "未授权"
+                        AppRunState.DANGER_PAUSED -> "已自动暂停"
+                        AppRunState.DEGRADED -> "降级运行"
+                        AppRunState.RUNNING -> "运行正常"
+                        AppRunState.READY_PAUSED -> "已暂停"
+                    },
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "可用能力 $available / ${capabilities.size}",
+                    if (state == AppRunState.UNCONFIGURED) {
+                        "还没给通知访问权限，Intent 读不到通知"
+                    } else {
+                        "可用能力 $available / ${capabilities.size}"
+                    },
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.9f),
                 )
+                if (state == AppRunState.UNCONFIGURED) {
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.95f))
+                            .clickable(onClick = onOpenPermission)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text("去开权限", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF565F79))
+                    }
+                }
             }
         }
 

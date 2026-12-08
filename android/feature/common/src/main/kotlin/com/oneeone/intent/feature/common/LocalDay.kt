@@ -1,4 +1,4 @@
-package com.oneeone.intent.model
+package com.oneeone.intent.feature.common
 
 import java.util.Calendar
 

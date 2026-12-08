@@ -28,6 +28,7 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
     onOpenPrivacy: () -> Unit,
+    onOpenPrivacySettings: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenCorrection: () -> Unit,
     onBack: () -> Unit,
@@ -67,6 +68,8 @@ fun SettingsScreen(
                 Panel {
                     Text("关于", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     Spacer(Modifier.height(4.dp))
+                    MenuRow(title = "隐私设置", icon = Icons.Filled.Lock, onClick = onOpenPrivacySettings)
+                    MenuDivider()
                     MenuRow(title = "隐私协议", icon = Icons.Filled.Lock, onClick = onOpenPrivacy)
                     MenuDivider()
                     MenuRow(title = "运行状态", icon = Icons.Filled.Info, onClick = onOpenHealth)

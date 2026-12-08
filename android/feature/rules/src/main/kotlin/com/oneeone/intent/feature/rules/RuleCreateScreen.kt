@@ -52,20 +52,20 @@ import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.RuleDraft
 
 private val BrandIndigo: Color
-    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
+    get() = Color(com.oneeone.intent.feature.common.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0F9D82)
 private val AlertOrange = Color(0xFFE0602A)
 private val ProtectGreen = Color(0xFF118A72)
 private val TextPrimary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF1B1D2B)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF1B1D2B)
 private val TextSecondary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF6B7086)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF6B7086)
 /** 卡片底色：夜间换成深灰板。 */
 private val CardBg: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 
 private val DividerSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFE7E9F2)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFE7E9F2)
 
 private val examples = listOf(
     "把电商促销通知都收起来，不要响",

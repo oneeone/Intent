@@ -28,9 +28,11 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,25 +53,25 @@ import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.Rule
 
 private val BrandIndigo: Color
-    get() = Color(com.oneeone.intent.model.PaletteFlags.accentArgb)
+    get() = Color(com.oneeone.intent.feature.common.PaletteFlags.accentArgb)
 private val BrandTeal = Color(0xFF0EA08A)
 private val AlertOrange = Color(0xFFE8642F)
 private val SilentSlate = Color(0xFF64739B)
 private val ProtectGreen = Color(0xFF0E9B7E)
 private val TextPrimary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFFEDEFF6) else Color(0xFF161826)
 private val TextSecondary: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF9AA1B4) else Color(0xFF7A8098)
 private val DividerSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
 private val StrokeSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFEBEDF5)
 private val SurfaceSoft: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
 
 /** 卡片底色：夜间换成深灰板。 */
 private val CardBg: Color
-    get() = if (com.oneeone.intent.model.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 
 /** 规则列表的启用状态筛选。数据在页面内筛，数据层始终返回全量。 */
 private enum class RuleFilter(val label: String) {
@@ -85,6 +87,7 @@ fun RulesScreen(
     onToggleRule: (Rule) -> Unit,
     onDeleteRule: (String) -> Unit,
     onEditRule: (Rule) -> Unit,
+    onManualCreate: () -> Unit = {},
     hitCounts: Map<String, Int> = emptyMap(),
     onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -92,6 +95,8 @@ fun RulesScreen(
     val enabled = rules.count { it.enabled }
     val disabled = rules.size - enabled
     var filter by remember { mutableStateOf(RuleFilter.ALL) }
+    // 点「＋」先问一句走哪种方式：说一句话生成，还是手动填字段
+    var showCreateChooser by remember { mutableStateOf(false) }
     val visibleRules = when (filter) {
         RuleFilter.ALL -> rules
         RuleFilter.ENABLED -> rules.filter { it.enabled }
@@ -123,7 +128,7 @@ fun RulesScreen(
                     .shadow(8.dp, RoundedCornerShape(14.dp), ambientColor = Color(0x2E4A5BC4), spotColor = Color(0x2E4A5BC4))
                     .clip(RoundedCornerShape(14.dp))
                     .background(BrandIndigo)
-                    .clickable(onClick = onCreateRule),
+                    .clickable { showCreateChooser = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.Add, contentDescription = "新建规则", tint = Color.White, modifier = Modifier.size(22.dp))
@@ -209,6 +214,51 @@ fun RulesScreen(
                 }
             }
         }
+    }
+
+    if (showCreateChooser) {
+        AlertDialog(
+            onDismissRequest = { showCreateChooser = false },
+            containerColor = CardBg,
+            title = { Text("新建规则", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary) },
+            text = {
+                Column {
+                    CreateChoice(
+                        title = "自定义规则",
+                        onClick = {
+                            showCreateChooser = false
+                            onCreateRule()
+                        },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    CreateChoice(
+                        title = "默认规则",
+                        onClick = {
+                            showCreateChooser = false
+                            onManualCreate()
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCreateChooser = false }) { Text("取消", color = TextSecondary) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CreateChoice(title: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SurfaceSoft)
+            .border(1.dp, DividerSoft, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+    ) {
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
     }
 }
 

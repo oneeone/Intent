@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
@@ -58,6 +59,9 @@ fun HomeScreen(
     nickname: String?,
     handledToday: Int,
     onToggleProtection: () -> Unit,
+    accessGranted: Boolean = true,
+    onOpenPermission: () -> Unit = {},
+    onOpenHealth: () -> Unit = {},
     onOpenRules: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenCompleted: () -> Unit,
@@ -65,7 +69,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
 ) {
-    val running = healthState.appState == AppRunState.RUNNING || healthState.appState == AppRunState.DEGRADED
+    val state = resolveRunState(healthState, accessGranted)
     val protectedCount = records.count { it.decision.action == DecisionAction.PROTECT }
     val silentCount = records.count {
         it.decision.action == DecisionAction.SILENCE || it.decision.action == DecisionAction.ARCHIVE
@@ -84,9 +88,11 @@ fun HomeScreen(
         }
         item {
             StatusCard(
-                running = running,
+                state = state,
                 handled = handledToday,
                 onToggle = onToggleProtection,
+                onOpenPermission = onOpenPermission,
+                onOpenHealth = onOpenHealth,
                 onOpenCompleted = onOpenCompleted,
                 onAnchor = onAnchor,
             )
@@ -174,16 +180,26 @@ private fun GreetingHeader() {
 
 @Composable
 private fun StatusCard(
-    running: Boolean,
+    state: AppRunState,
     handled: Int,
     onToggle: () -> Unit,
+    onOpenPermission: () -> Unit,
+    onOpenHealth: () -> Unit,
     onOpenCompleted: () -> Unit,
     onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
 ) {
-    val colors = if (running) {
-        accentGradient()
-    } else {
-        listOf(Color(0xFF8B93AC), Color(0xFF6E7794), Color(0xFF565F79))
+    val copy = runStateCopy(state)
+    val running = state == AppRunState.RUNNING || state == AppRunState.DEGRADED
+    val colors = when (state) {
+        AppRunState.RUNNING, AppRunState.DEGRADED -> accentGradient()
+        AppRunState.DANGER_PAUSED -> listOf(Color(0xFFB6534F), Color(0xFF9A4340), Color(0xFF7C3532))
+        else -> listOf(Color(0xFF8B93AC), Color(0xFF6E7794), Color(0xFF565F79))
+    }
+    // 未授权和危险暂停都不该给「开启保护」这种误导按钮，给的是去修问题的入口
+    val onPrimary = when (state) {
+        AppRunState.UNCONFIGURED -> onOpenPermission
+        AppRunState.DANGER_PAUSED -> onOpenHealth
+        else -> onToggle
     }
     Box(
         modifier = Modifier
@@ -227,7 +243,12 @@ private fun StatusCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (running) Icons.Filled.Lock else Icons.Filled.Notifications,
+                        imageVector = when (state) {
+                            AppRunState.UNCONFIGURED -> Icons.Filled.Notifications
+                            AppRunState.DANGER_PAUSED -> Icons.Filled.Warning
+                            AppRunState.READY_PAUSED -> Icons.Filled.Notifications
+                            else -> Icons.Filled.Lock
+                        },
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(22.dp),
@@ -236,17 +257,11 @@ private fun StatusCard(
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = if (running) "保护中" else "已暂停",
+                        text = copy.title,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.4).sp,
                         color = Color.White,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = if (running) "重要提醒" else "不处理新通知",
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.86f),
                     )
                 }
             }
@@ -260,11 +275,11 @@ private fun StatusCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.95f))
-                        .clickable(onClick = onToggle)
+                        .clickable(onClick = onPrimary)
                         .padding(horizontal = 18.dp, vertical = 9.dp),
                 ) {
                     Text(
-                        text = if (running) "关闭保护" else "开启保护",
+                        text = copy.action ?: "关闭保护",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (running) BrandDeep else Color(0xFF565F79),

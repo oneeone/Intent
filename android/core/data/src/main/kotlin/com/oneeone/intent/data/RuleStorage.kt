@@ -7,14 +7,24 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import com.oneeone.intent.model.DayOfWeek
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.Rule
+import com.oneeone.intent.model.RuleExceptions
+import com.oneeone.intent.model.TimeWindow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 
+/**
+ * 规则的持久化实体。
+ *
+ * 集合字段一律存成逗号分隔字符串，保持与 [Rule] 一一对应；
+ * [timeWindow] 与 [exceptions] 为可空或可空字段，空串与 null 都表示未设置，
+ * 读出时统一还原成 null 与 [RuleExceptions] 空对象，避免两条仓储实现行为分歧。
+ */
 @Entity(tableName = "rules", primaryKeys = ["id"])
 data class RuleEntity(
     val id: String,
@@ -26,6 +36,13 @@ data class RuleEntity(
     val action: String,
     val priority: Int,
     val version: Int,
+    val timeWindowStartMinute: Int? = null,
+    val timeWindowEndMinute: Int? = null,
+    val timeWindowDaysCsv: String = "",
+    val exceptionPackageNamesCsv: String = "",
+    val exceptionKeywordsCsv: String = "",
+    val exceptionCategoriesCsv: String = "",
+    val exceptionTitleKeywordsCsv: String = "",
 )
 
 @Dao
@@ -40,7 +57,7 @@ interface RuleDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [RuleEntity::class], version = 1, exportSchema = true)
+@Database(entities = [RuleEntity::class], version = 2, exportSchema = true)
 abstract class IntentDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
 }
@@ -71,7 +88,7 @@ class InMemoryRuleRepository(initial: List<Rule> = emptyList()) : RuleRepository
     }
 }
 
-private fun Rule.toEntity() = RuleEntity(
+internal fun Rule.toEntity() = RuleEntity(
     id = id,
     name = name,
     enabled = enabled,
@@ -81,9 +98,16 @@ private fun Rule.toEntity() = RuleEntity(
     action = action.name,
     priority = priority,
     version = version,
+    timeWindowStartMinute = timeWindow?.startMinute,
+    timeWindowEndMinute = timeWindow?.endMinute,
+    timeWindowDaysCsv = timeWindow?.days?.map { it.name }?.sorted()?.joinToString(",") ?: "",
+    exceptionPackageNamesCsv = exceptions.packageNames.sorted().joinToString(","),
+    exceptionKeywordsCsv = exceptions.keywords.sorted().joinToString(","),
+    exceptionCategoriesCsv = exceptions.categories.map { it.name }.sorted().joinToString(","),
+    exceptionTitleKeywordsCsv = exceptions.titleKeywords.sorted().joinToString(","),
 )
 
-private fun RuleEntity.toDomain() = Rule(
+internal fun RuleEntity.toDomain() = Rule(
     id = id,
     name = name,
     enabled = enabled,
@@ -93,6 +117,31 @@ private fun RuleEntity.toDomain() = Rule(
     action = DecisionAction.valueOf(action),
     priority = priority,
     version = version,
+    timeWindow = toTimeWindow(),
+    exceptions = RuleExceptions(
+        packageNames = exceptionPackageNamesCsv.toSetValue(),
+        keywords = exceptionKeywordsCsv.toSetValue(),
+        categories = exceptionCategoriesCsv.toSetValue().map(NotificationCategory::valueOf).toSet(),
+        titleKeywords = exceptionTitleKeywordsCsv.toSetValue(),
+    ),
 )
+
+/**
+ * 起止分钟任一为空或相等都视为没有时间窗。
+ * [TimeWindow] 的构造约束不允许 startMinute 与 endMinute 相等，
+ * 存量数据里若出现这种组合，按「未设置」处理而不是让整条规则读不出来。
+ */
+private fun RuleEntity.toTimeWindow(): TimeWindow? {
+    val start = timeWindowStartMinute ?: return null
+    val end = timeWindowEndMinute ?: return null
+    if (start == end) return null
+    return TimeWindow(
+        startMinute = start,
+        endMinute = end,
+        days = timeWindowDaysCsv.toSetValue().mapNotNull { name ->
+            DayOfWeek.entries.firstOrNull { it.name == name }
+        }.toSet(),
+    )
+}
 
 private fun String.toSetValue(): Set<String> = split(',').filter(String::isNotBlank).toSet()

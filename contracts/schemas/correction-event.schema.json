@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://intent.example/schemas/correction-event.schema.json",
+  "title": "CorrectionEvent",
+  "description": "用户对某次本地决策的纠正记录。端上产生、持久化，供后续评测与规则建议使用。不得包含未脱敏的通知原文。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "correctionId",
+    "eventId",
+    "correctedAtEpochMillis",
+    "fromAction",
+    "toAction",
+    "reason"
+  ],
+  "properties": {
+    "correctionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "本次纠正的唯一标识，端上生成，推荐 uuid。"
+    },
+    "eventId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "被纠正的那次决策的 eventId，对应 DecisionResult.eventId。用 eventId 而不是 notificationKey，因为纠正针对的是某一次判断，不是某一条通知。"
+    },
+    "correctedAtEpochMillis": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "用户做出纠正的时间，Unix 毫秒。"
+    },
+    "fromAction": {
+      "type": "string",
+      "enum": ["PROTECT", "ALERT", "SILENCE", "ARCHIVE", "DEFER"],
+      "description": "被纠正的原决策动作，取自当次 DecisionResult.action。"
+    },
+    "toAction": {
+      "type": "string",
+      "enum": ["PROTECT", "ALERT", "SILENCE", "ARCHIVE", "DEFER"],
+      "description": "用户改成的动作。必须与 fromAction 不同，靠 if/then 约束，不是靠描述。"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "WRONG_ACTION",
+        "MISSED_IMPORTANT",
+        "TOO_NOISY",
+        "RULE_MISMATCH",
+        "CLASSIFY_WRONG",
+        "OTHER"
+      ],
+      "description": "纠正原因分类。WRONG_ACTION 是动作选错；MISSED_IMPORTANT 是漏了重要的；TOO_NOISY 是打扰太多；RULE_MISMATCH 是规则命中错了；CLASSIFY_WRONG 是分类判错；OTHER 兜底，此时 reasonNote 必填。"
+    },
+    "reasonNote": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "用户自由填写的说明。可能含通知原文，落库前必须过脱敏。"
+    },
+    "source": {
+      "type": "string",
+      "enum": ["SAFETY_POLICY", "LOCAL_RULE", "CLOUD_SUGGESTION", "DEFAULT_POLICY"],
+      "description": "被纠正的那次决策的来源，取自当次 DecisionResult.source。端上可从本地记录补齐，不要求用户填写。"
+    },
+    "matchedRuleId": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "description": "被纠正的那次决策命中的规则 ID，取自当次 DecisionResult.matchedRuleId。命中默认策略时为 null。"
+    },
+    "categoryHint": {
+      "type": "string",
+      "enum": ["OTP", "FINANCE", "HUMAN_MESSAGE", "LOGISTICS", "PROMOTION", "SYSTEM", "UNKNOWN"],
+      "description": "被纠正的那条通知的分类。只存枚举标签，不存原文。"
+    },
+    "sensitiveSignals": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "被纠正的那条通知识别出的敏感信号，只存枚举标签，不存原文。",
+      "items": {
+        "type": "string",
+        "enum": ["OTP", "PHONE", "ID_CARD", "BANK_CARD", "ORDER_ID", "AMOUNT", "ADDRESS", "PERSON_NAME"]
+      }
+    },
+    "appVersionName": {
+      "type": ["string", "null"],
+      "maxLength": 32,
+      "description": "产生本次纠正的应用版本，用于按版本看纠正率变化。"
+    },
+    "ruleDraftVersion": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "若本次纠正由 RuleDraft 确认流程触发，记录该草案对应的规则版本号。"
+    }
+  },
+  "allOf": [
+    {
+      "description": "改成的动作必须与原来不同，否则不构成纠正。这条只能靠 if/then 表达，JSON Schema 没有字段间不等比较。",
+      "not": {
+        "required": ["fromAction", "toAction"],
+        "properties": {
+          "fromAction": { "const": "PROTECT" },
+          "toAction": { "const": "PROTECT" }
+        }
+      }
+    },
+    {
+      "not": {
+        "required": ["fromAction", "toAction"],
+        "properties": {
+          "fromAction": { "const": "ALERT" },
+          "toAction": { "const": "ALERT" }
+        }
+      }
+    },
+    {
+      "not": {
+        "required": ["fromAction", "toAction"],
+        "properties": {
+          "fromAction": { "const": "SILENCE" },
+          "toAction": { "const": "SILENCE" }
+        }
+      }
+    },
+    {
+      "not": {
+        "required": ["fromAction", "toAction"],
+        "properties": {
+          "fromAction": { "const": "ARCHIVE" },
+          "toAction": { "const": "ARCHIVE" }
+        }
+      }
+    },
+    {
+      "not": {
+        "required": ["fromAction", "toAction"],
+        "properties": {
+          "fromAction": { "const": "DEFER" },
+          "toAction": { "const": "DEFER" }
+        }
+      }
+    }
+  ],
+  "if": {
+    "required": ["reason"],
+    "properties": { "reason": { "const": "OTHER" } }
+  },
+  "then": {
+    "required": ["reasonNote"],
+    "properties": {
+      "reasonNote": { "type": "string", "minLength": 1, "maxLength": 200 }
+    }
+  }
+}

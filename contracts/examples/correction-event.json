@@ -1,0 +1,15 @@
+{
+  "correctionId": "corr-2026-12-08-0001",
+  "eventId": "evt-demo-001",
+  "correctedAtEpochMillis": 1764561607350,
+  "fromAction": "ARCHIVE",
+  "toAction": "ALERT",
+  "reason": "MISSED_IMPORTANT",
+  "reasonNote": "这条是快递员的取件提醒，收纳了就看不到了",
+  "source": "LOCAL_RULE",
+  "matchedRuleId": "rule-demo-night-promotion",
+  "categoryHint": "LOGISTICS",
+  "sensitiveSignals": ["ORDER_ID"],
+  "appVersionName": "0.1.0",
+  "ruleDraftVersion": null
+}

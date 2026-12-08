@@ -53,7 +53,7 @@ class RuleEngine(
                 source = DecisionSource.DEFAULT_POLICY,
                 risk = RiskLevel.MEDIUM,
                 confidence = ConfidenceLevel.LOW,
-                reasonCode = "NO_RULE_PROTECTED",
+                reasonCode = NO_RULE_PROTECTED,
                 decidedAtEpochMillis = decidedAt,
                 latencyMillis = (decidedAt - startedAt).coerceAtLeast(0),
             )
@@ -64,12 +64,33 @@ class RuleEngine(
                 source = DecisionSource.LOCAL_RULE,
                 risk = RiskLevel.LOW,
                 confidence = ConfidenceLevel.HIGH,
-                reasonCode = "LOCAL_RULE_MATCHED",
+                reasonCode = winningRule.reasonCode(),
                 matchedRuleId = winningRule.id,
                 decidedAtEpochMillis = decidedAt,
                 latencyMillis = (decidedAt - startedAt).coerceAtLeast(0),
             )
         }
+    }
+
+    /**
+     * 命中规则时给出的原因码。
+     *
+     * 带时间窗的规则单独标出，便于后续排查「为什么这条通知在白天没被收纳」；
+     * 有例外条件的规则也单独标出，因为它的生效范围比普通规则窄，
+     * 冲突解释需要区分「整条规则都没命中」和「只有例外那部分没命中」。
+     * 两者同时存在时按时间窗归类，时间窗是更外层的门。
+     */
+    private fun Rule.reasonCode(): String = when {
+        timeWindow != null -> RULE_TIME_WINDOW
+        !exceptions.isEmpty -> RULE_WITH_EXCEPTIONS
+        else -> RULE_MATCHED
+    }
+
+    companion object {
+        const val RULE_MATCHED = "LOCAL_RULE_MATCHED"
+        const val RULE_TIME_WINDOW = "LOCAL_RULE_TIME_WINDOW"
+        const val RULE_WITH_EXCEPTIONS = "LOCAL_RULE_WITH_EXCEPTIONS"
+        const val NO_RULE_PROTECTED = "NO_RULE_PROTECTED"
     }
 
     /**

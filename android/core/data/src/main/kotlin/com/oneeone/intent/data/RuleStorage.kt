@@ -3,6 +3,7 @@ package com.oneeone.intent.data
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -25,7 +26,14 @@ import kotlinx.coroutines.flow.map
  * [timeWindow] 与 [exceptions] 为可空或可空字段，空串与 null 都表示未设置，
  * 读出时统一还原成 null 与 [RuleExceptions] 空对象，避免两条仓储实现行为分歧。
  */
-@Entity(tableName = "rules", primaryKeys = ["id"])
+@Entity(
+    tableName = "rules",
+    primaryKeys = ["id"],
+    indices = [
+        Index("priority"),
+        Index("enabled"),
+    ],
+)
 data class RuleEntity(
     val id: String,
     val name: String,
@@ -57,9 +65,14 @@ interface RuleDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [RuleEntity::class], version = 2, exportSchema = true)
+@Database(
+    entities = [RuleEntity::class, NotificationEntity::class],
+    version = 3,
+    exportSchema = true,
+)
 abstract class IntentDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
+    abstract fun notificationDao(): NotificationDao
 }
 
 interface RuleRepository {
@@ -144,4 +157,8 @@ private fun RuleEntity.toTimeWindow(): TimeWindow? {
     )
 }
 
-private fun String.toSetValue(): Set<String> = split(',').filter(String::isNotBlank).toSet()
+/**
+ * 逗号分隔字符串还原成集合。
+ * 空串与纯分隔符都还原成空集合，因此可以同时承担「字段未设置」与「字段存在但为空」两种情况。
+ */
+internal fun String.toSetValue(): Set<String> = split(',').filter(String::isNotBlank).toSet()

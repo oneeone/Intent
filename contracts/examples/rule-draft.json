@@ -1,0 +1,17 @@
+{
+  "name": "家人消息必达",
+  "packageNames": ["com.tencent.mm", "com.example.chat"],
+  "keywords": [],
+  "categories": ["HUMAN_MESSAGE"],
+  "action": "PROTECT",
+  "priority": 90,
+  "confidence": "MEDIUM",
+  "requiresConfirmation": true,
+  "timeWindow": null,
+  "exceptions": {
+    "packageNames": [],
+    "keywords": [],
+    "categories": [],
+    "titleKeywords": []
+  }
+}

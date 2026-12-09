@@ -19,7 +19,7 @@ class NotificationEntityMappingTest {
     private val record = NotificationRecord(
         envelope = NotificationEnvelope(
             eventId = "event-1",
-            notificationKey = "key-1",
+            notificationKey = "fake|test|1",
             packageName = "com.example.bank",
             channelId = "channel-otp",
             postedAtEpochMillis = 1_700_000_000_000,

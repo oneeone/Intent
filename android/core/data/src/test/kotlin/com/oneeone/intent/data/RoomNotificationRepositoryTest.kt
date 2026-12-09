@@ -56,9 +56,9 @@ class RoomNotificationRepositoryTest {
     fun `observeRecords sorts by decided time descending`() = runTest {
         val repository = RoomNotificationRepository(FakeNotificationDao())
 
-        repository.save(record("evt-old", "key-1", 100))
-        repository.save(record("evt-new", "key-2", 300))
-        repository.save(record("evt-mid", "key-3", 200))
+        repository.save(record("evt-old", "fake|test|1", 100))
+        repository.save(record("evt-new", "fake|test|2", 300))
+        repository.save(record("evt-mid", "fake|test|3", 200))
 
         val eventIds = repository.observeRecords().first().map { it.envelope.eventId }
 
@@ -69,8 +69,8 @@ class RoomNotificationRepositoryTest {
     fun `save deduplicates by notification key and keeps the latest`() = runTest {
         val repository = RoomNotificationRepository(FakeNotificationDao())
 
-        repository.save(record("evt-1", "key-1", 100, title = "旧标题"))
-        repository.save(record("evt-2", "key-1", 200, title = "新标题"))
+        repository.save(record("evt-1", "fake|test|1", 100, title = "旧标题"))
+        repository.save(record("evt-2", "fake|test|1", 200, title = "新标题"))
 
         val records = repository.observeRecords().first()
 
@@ -84,8 +84,8 @@ class RoomNotificationRepositoryTest {
     fun `save keeps distinct notification keys apart`() = runTest {
         val repository = RoomNotificationRepository(FakeNotificationDao())
 
-        repository.save(record("evt-1", "key-1", 100))
-        repository.save(record("evt-2", "key-2", 200))
+        repository.save(record("evt-1", "fake|test|1", 100))
+        repository.save(record("evt-2", "fake|test|2", 200))
 
         assert(repository.observeRecords().first().size == 2)
     }
@@ -94,12 +94,12 @@ class RoomNotificationRepositoryTest {
     fun `getByEventId returns the newest record for a duplicated event`() = runTest {
         val repository = RoomNotificationRepository(FakeNotificationDao())
 
-        repository.save(record("evt-shared", "key-old", 100, title = "旧"))
-        repository.save(record("evt-shared", "key-new", 300, title = "新"))
+        repository.save(record("evt-shared", "fake|test|old", 100, title = "旧"))
+        repository.save(record("evt-shared", "fake|test|new", 300, title = "新"))
 
         val found = repository.getByEventId("evt-shared")
 
-        assert(found?.envelope?.notificationKey == "key-new") {
+        assert(found?.envelope?.notificationKey == "fake|test|new") {
             "应取决策时间最新的一条，实际 ${found?.envelope?.notificationKey}"
         }
     }
@@ -107,7 +107,7 @@ class RoomNotificationRepositoryTest {
     @Test
     fun `getByEventId returns null when absent`() = runTest {
         val repository = RoomNotificationRepository(FakeNotificationDao())
-        repository.save(record("evt-1", "key-1", 100))
+        repository.save(record("evt-1", "fake|test|1", 100))
 
         assert(repository.getByEventId("evt-missing") == null)
     }
@@ -115,7 +115,7 @@ class RoomNotificationRepositoryTest {
     @Test
     fun `clear empties the repository`() = runTest {
         val repository = RoomNotificationRepository(FakeNotificationDao())
-        repository.save(record("evt-1", "key-1", 100))
+        repository.save(record("evt-1", "fake|test|1", 100))
 
         repository.clear()
 
@@ -128,7 +128,7 @@ class RoomNotificationRepositoryTest {
         val source = NotificationRecord(
             envelope = NotificationEnvelope(
                 eventId = "evt-full",
-                notificationKey = "com.tencent.mm|37",
+                notificationKey = "android|com.tencent.mm|37",
                 packageName = "com.tencent.mm",
                 channelId = "chat",
                 postedAtEpochMillis = 1_764_561_600_000,

@@ -19,7 +19,7 @@ class RuleEngineTest {
 
     private val envelope = NotificationEnvelope(
         eventId = "event-1",
-        notificationKey = "key-1",
+        notificationKey = "fake|test|1",
         packageName = "com.example.delivery",
         postedAtEpochMillis = 1,
         title = "包裹已到站",
@@ -190,7 +190,7 @@ class RuleEngineTest {
     fun `exception title keyword excludes the rule`() {
         val familyMessage = NotificationEnvelope(
             eventId = "event-family",
-            notificationKey = "key-family",
+            notificationKey = "fake|test|family",
             packageName = "com.example.chat",
             postedAtEpochMillis = 1,
             title = "妈妈：今晚回来吃饭吗",

@@ -44,18 +44,18 @@ class InMemoryNotificationRepositoryTest {
     @Test
     fun `getByEventId returns the matching record`() = runTest {
         val repository = InMemoryNotificationRepository(
-            listOf(record("evt-1", "key-1", 100), record("evt-2", "key-2", 200)),
+            listOf(record("evt-1", "fake|test|1", 100), record("evt-2", "fake|test|2", 200)),
         )
 
         val found = repository.getByEventId("evt-2")
 
         assertEquals("evt-2", found?.envelope?.eventId)
-        assertEquals("key-2", found?.envelope?.notificationKey)
+        assertEquals("fake|test|2", found?.envelope?.notificationKey)
     }
 
     @Test
     fun `getByEventId returns null when absent`() = runTest {
-        val repository = InMemoryNotificationRepository(listOf(record("evt-1", "key-1", 100)))
+        val repository = InMemoryNotificationRepository(listOf(record("evt-1", "fake|test|1", 100)))
 
         assertNull(repository.getByEventId("evt-missing"))
     }
@@ -68,8 +68,8 @@ class InMemoryNotificationRepositoryTest {
     @Test
     fun `save deduplicates by notification key`() = runTest {
         val repository = InMemoryNotificationRepository()
-        repository.save(record("evt-1", "key-1", 100))
-        repository.save(record("evt-2", "key-1", 200))
+        repository.save(record("evt-1", "fake|test|1", 100))
+        repository.save(record("evt-2", "fake|test|1", 200))
 
         val records = repository.observeRecords().first()
 
@@ -81,15 +81,15 @@ class InMemoryNotificationRepositoryTest {
     @Test
     fun `save keeps distinct keys apart`() = runTest {
         val repository = InMemoryNotificationRepository()
-        repository.save(record("evt-1", "key-1", 100))
-        repository.save(record("evt-2", "key-2", 200))
+        repository.save(record("evt-1", "fake|test|1", 100))
+        repository.save(record("evt-2", "fake|test|2", 200))
 
         assertEquals(2, repository.observeRecords().first().size)
     }
 
     @Test
     fun `clear empties the repository`() = runTest {
-        val repository = InMemoryNotificationRepository(listOf(record("evt-1", "key-1", 100)))
+        val repository = InMemoryNotificationRepository(listOf(record("evt-1", "fake|test|1", 100)))
         repository.clear()
 
         assertEquals(emptyList<NotificationRecord>(), repository.observeRecords().first())

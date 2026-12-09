@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <receiver
+            android:name=".DebugTextReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.oneeone.intent.DEBUG_TEXT" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

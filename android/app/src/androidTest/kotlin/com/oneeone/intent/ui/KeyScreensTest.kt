@@ -1,0 +1,258 @@
+package com.oneeone.intent.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.feature.inbox.InboxDetailScreen
+import com.oneeone.intent.feature.rules.RulesScreen
+import com.oneeone.intent.model.AppRunState
+import com.oneeone.intent.model.ConfidenceLevel
+import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.DecisionResult
+import com.oneeone.intent.model.DecisionSource
+import com.oneeone.intent.model.HealthState
+import com.oneeone.intent.model.NotificationEnvelope
+import com.oneeone.intent.model.RiskLevel
+import com.oneeone.intent.model.VerificationLevel
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 关键页面的界面测试：用代码点界面并断言结果，替代纯人工点点点。
+ * 运行：./gradlew :app:connectedDebugAndroidTest（需要已启动的模拟器）
+ */
+@RunWith(AndroidJUnit4::class)
+class KeyScreensTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun completed_empty_shows_guidance() {
+        rule.setContent {
+            IntentTheme {
+                CompletedScreen(records = emptyList(), onBack = {})
+            }
+        }
+        rule.onNodeWithText("今日已处理").assertIsDisplayed()
+        rule.onNodeWithText("今天还没有处理过通知").assertIsDisplayed()
+        rule.onNodeWithText("在收纳箱里向左滑一条，就会记到这里").assertIsDisplayed()
+    }
+
+    @Test
+    fun completed_with_records_shows_done_tag() {
+        rule.setContent {
+            IntentTheme {
+                CompletedScreen(records = listOf(sampleRecord("包裹状态更新")), onBack = {})
+            }
+        }
+        rule.onNodeWithText("包裹状态更新").assertIsDisplayed()
+        rule.onNodeWithText("已完成").assertIsDisplayed()
+        rule.onNodeWithText("提醒").assertIsDisplayed()
+    }
+
+    @Test
+    fun detail_reason_card_collapsed_shows_title_only() {
+        rule.setContent {
+            IntentTheme {
+                InboxDetailScreen(record = sampleRecord("包裹状态更新"), onBack = {})
+            }
+        }
+        rule.onNodeWithText("处理原因").assertIsDisplayed()
+        // 收起时只留卡片标题，四行细节都不出现
+        rule.onNodeWithText("命中规则").assertDoesNotExist()
+        rule.onNodeWithText("判断来源").assertDoesNotExist()
+        rule.onNodeWithText("依据").assertDoesNotExist()
+    }
+
+    @Test
+    fun detail_reason_card_expands_to_rule_and_basis() {
+        rule.setContent {
+            IntentTheme {
+                InboxDetailScreen(record = sampleRecord("包裹状态更新"), onBack = {})
+            }
+        }
+        rule.onNodeWithText("处理原因").performClick()
+        rule.onNodeWithText("命中规则").assertIsDisplayed()
+        rule.onNodeWithText("判断来源").assertIsDisplayed()
+        rule.onNodeWithText("本地规则", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("置信等级").assertIsDisplayed()
+        rule.onNodeWithText("风险").assertIsDisplayed()
+        rule.onNodeWithText("依据").assertIsDisplayed()
+    }
+
+    @Test
+    fun detail_correction_dialog_needs_action_and_reason() {
+        rule.setContent {
+            IntentTheme {
+                InboxDetailScreen(record = sampleRecord("包裹状态更新"), onBack = {})
+            }
+        }
+        rule.onNodeWithText("判断不对，帮我纠正").performClick()
+        rule.onNodeWithText("这次判断不对？").assertIsDisplayed()
+        // 这条原本是提醒，所以「提醒我」不该出现在可选项里
+        rule.onNodeWithText("提醒我").assertDoesNotExist()
+        rule.onNodeWithText("静默不响").assertIsDisplayed()
+        rule.onNodeWithText("漏掉了重要的").assertIsDisplayed()
+        // 动作和原因都没选时不能提交
+        rule.onNodeWithText("记录这次纠正").assertIsNotEnabled()
+    }
+
+    @Test
+    fun detail_correction_records_and_suggests_rule() {
+        rule.setContent {
+            IntentTheme {
+                InboxDetailScreen(record = sampleRecord("包裹状态更新"), onBack = {})
+            }
+        }
+        rule.onNodeWithText("判断不对，帮我纠正").performClick()
+        rule.onNodeWithText("静默不响").performClick()
+        rule.onNodeWithText("规则命中错了").performClick()
+        rule.onNodeWithText("记录这次纠正").performClick()
+        rule.onNodeWithText("已记录，下次会更准").assertIsDisplayed()
+        rule.onNodeWithText("新建一条规则", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun rules_plus_offers_language_and_manual() {
+        rule.setContent {
+            IntentTheme {
+                RulesScreen(
+                    rules = emptyList(),
+                    onCreateRule = {},
+                    onManualCreate = {},
+                    onToggleRule = {},
+                    onDeleteRule = {},
+                    onEditRule = {},
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("新建规则").performClick()
+        rule.onNodeWithText("自定义规则").assertIsDisplayed()
+        rule.onNodeWithText("默认规则").assertIsDisplayed()
+    }
+
+    @Test
+    fun home_unconfigured_shows_permission_entry() {
+        rule.setContent {
+            IntentTheme {
+                HomeScreen(
+                    healthState = fakeHealthState(AppRunState.DEGRADED),
+                    rules = emptyList(),
+                    records = emptyList(),
+                    nickname = null,
+                    handledToday = 0,
+                    onToggleProtection = {},
+                    onOpenRules = {},
+                    onOpenInbox = {},
+                    onOpenCompleted = {},
+                    onOpenRecord = {},
+                    accessGranted = false,
+                )
+            }
+        }
+        // 没授权时不能显示成「保护中」，要给一条能走的路
+        rule.onNodeWithText("未授权").assertIsDisplayed()
+        rule.onNodeWithText("去开权限").assertIsDisplayed()
+        rule.onNodeWithText("保护中").assertDoesNotExist()
+    }
+
+    @Test
+    fun home_ready_shows_protection_toggle() {
+        rule.setContent {
+            IntentTheme {
+                HomeScreen(
+                    healthState = fakeHealthState(AppRunState.READY_PAUSED),
+                    rules = emptyList(),
+                    records = emptyList(),
+                    nickname = null,
+                    handledToday = 0,
+                    onToggleProtection = {},
+                    onOpenRules = {},
+                    onOpenInbox = {},
+                    onOpenCompleted = {},
+                    onOpenRecord = {},
+                    accessGranted = true,
+                )
+            }
+        }
+        rule.onNodeWithText("已暂停").assertIsDisplayed()
+        rule.onNodeWithText("开启保护").assertIsDisplayed()
+    }
+
+    @Test
+    fun privacy_settings_lists_controls_and_clear_confirm() {
+        rule.setContent {
+            IntentTheme {
+                PrivacySettingsScreen(
+                    cloudAiEnabled = false,
+                    onCloudAiChange = {},
+                    retentionDays = 5,
+                    onRetentionChange = {},
+                    onExport = { null },
+                    onClearLocalData = {},
+                    onBack = {},
+                )
+            }
+        }
+        // 云端默认关着，周期默认 5 天，导出和清除都要能点到
+        rule.onNodeWithText("云端 AI 分类").assertIsDisplayed()
+        rule.onNodeWithText("5 天").assertIsDisplayed()
+        rule.onNodeWithText("导出本机数据").assertIsDisplayed()
+        rule.onNodeWithText("清除本机数据").performClick()
+        // 清除前必须把删什么、留什么摊开说清楚
+        rule.onNodeWithText("会删除：").assertIsDisplayed()
+        rule.onNodeWithText("· 已建好的规则").assertIsDisplayed()
+    }
+
+    private fun fakeHealthState(state: AppRunState): HealthState = HealthState(
+        appState = state,
+        notificationAccessGranted = true,
+        policyAccessGranted = true,
+        notificationPostingGranted = true,
+        listenerConnected = true,
+        preSilenceAvailable = false,
+        proxyAlertAvailable = true,
+        verificationLevel = VerificationLevel.FAKE_ONLY,
+    )
+
+    @Test
+    fun login_empty_submit_warns_phone_length() {
+        rule.setContent {
+            IntentTheme {
+                LoginScreen(onSubmit = {}, onBack = {}, onOpenPrivacy = {})
+            }
+        }
+        // 页面标题与按钮都叫「登录」，取最后一个（按钮）
+        rule.onAllNodesWithText("登录").onLast().performClick()
+        rule.onNodeWithText("手机号需要 11 位").assertIsDisplayed()
+    }
+
+    private fun sampleRecord(title: String): NotificationRecord = NotificationRecord(
+        envelope = NotificationEnvelope(
+            eventId = "event-$title",
+            notificationKey = "key-$title",
+            packageName = "com.demo.app",
+            postedAtEpochMillis = 1_700_000_000_000,
+            title = title,
+            content = "您的包裹已到达配送站",
+        ),
+        decision = DecisionResult(
+            eventId = "event-$title",
+            action = DecisionAction.ALERT,
+            source = DecisionSource.LOCAL_RULE,
+            risk = RiskLevel.LOW,
+            confidence = ConfidenceLevel.HIGH,
+            reasonCode = "LOCAL_RULE_MATCHED",
+            decidedAtEpochMillis = 1_700_000_000_000,
+        ),
+    )
+}

@@ -88,13 +88,21 @@ class RoomRuleRepository(private val dao: RuleDao) : RuleRepository {
 }
 
 class InMemoryRuleRepository(initial: List<Rule> = emptyList()) : RuleRepository {
-    private val rules = MutableStateFlow(initial)
+    private val rules = MutableStateFlow(ordered(initial))
     override fun observeRules(): Flow<List<Rule>> = rules.asStateFlow()
 
     override suspend fun save(rule: Rule) {
-        rules.value = (rules.value.filterNot { it.id == rule.id } + rule)
-            .sortedWith(compareByDescending<Rule> { it.priority }.thenBy { it.name })
+        rules.value = ordered(rules.value.filterNot { it.id == rule.id } + rule)
     }
+
+    /**
+     * 与 [RuleDao.observeAll] 的 `ORDER BY priority DESC, name ASC` 保持一致。
+     *
+     * 构造入参也要过一遍，否则初始数据没排序、写入后才有序，C 在 Fake 上看到的顺序
+     * 会随「是否保存过」变化，切到 Room 后行为就对不上。
+     */
+    private fun ordered(list: List<Rule>): List<Rule> =
+        list.sortedWith(compareByDescending<Rule> { it.priority }.thenBy { it.name })
 
     override suspend fun delete(id: String) {
         rules.value = rules.value.filterNot { it.id == id }

@@ -36,7 +36,7 @@
     "version": { "type": "integer", "minimum": 1, "default": 1 },
     "timeWindow": {
       "type": ["object", "null"],
-      "description": "规则生效的时间窗口。endMinute 小于 startMinute 表示跨午夜。",
+      "description": "规则生效的时间窗口。endMinute 小于 startMinute 表示跨午夜，此时匹配 startMinute..1439 与 0..endMinute 两段；不跨午夜时左闭右开，startMinute 含、endMinute 不含。days 按触发时刻所在的自然日判定：只有该自然日的星期在 days 内才生效，因此 days=[FRIDAY] 的 22:00→07:00 只覆盖周五 22:00 至 23:59，周六凌晨不命中；若要覆盖跨夜整段，需把周六一并纳入 days。",
       "additionalProperties": false,
       "required": ["startMinute", "endMinute"],
       "properties": {

@@ -106,6 +106,54 @@ class RuleEngineTest {
     }
 
     @Test
+    fun `cross midnight window with days stops at the end of the configured day`() {
+        val rule = Rule(
+            "friday-night",
+            "周五夜间促销静默",
+            categories = setOf(NotificationCategory.PROMOTION),
+            action = DecisionAction.SILENCE,
+            timeWindow = TimeWindow(
+                startMinute = 22 * 60,
+                endMinute = 7 * 60,
+                days = setOf(DayOfWeek.FRIDAY),
+            ),
+        )
+        val promotion = envelope.copy(categoryHint = NotificationCategory.PROMOTION)
+
+        // 2026-12-11 是周五：22:00 起命中，原因码标出时间窗
+        val fridayLate = engineAt(23, 0, day = 11).decide(promotion, listOf(rule))
+        assertEquals("friday-night", fridayLate.matchedRuleId)
+        assertEquals("LOCAL_RULE_TIME_WINDOW", fridayLate.reasonCode)
+
+        // 2026-12-12 是周六：days 按当前自然日判定，凌晨 03:00 不在 FRIDAY 内，规则不生效
+        val saturdayEarly = engineAt(3, 0, day = 12).decide(promotion, listOf(rule))
+        assertNull(saturdayEarly.matchedRuleId)
+        assertEquals("NO_RULE_PROTECTED", saturdayEarly.reasonCode)
+    }
+
+    @Test
+    fun `sunday to monday window only covers sunday night`() {
+        val rule = Rule(
+            "sunday-night",
+            "周日夜间接管",
+            categories = setOf(NotificationCategory.PROMOTION),
+            action = DecisionAction.ARCHIVE,
+            timeWindow = TimeWindow(
+                startMinute = 22 * 60,
+                endMinute = 7 * 60,
+                days = setOf(DayOfWeek.SUNDAY),
+            ),
+        )
+        val promotion = envelope.copy(categoryHint = NotificationCategory.PROMOTION)
+
+        // 2026-12-13 是周日，23:30 命中
+        assertEquals("sunday-night", engineAt(23, 30, day = 13).decide(promotion, listOf(rule)).matchedRuleId)
+
+        // 2026-12-14 是周一，凌晨 03:00 不命中
+        assertNull(engineAt(3, 0, day = 14).decide(promotion, listOf(rule)).matchedRuleId)
+    }
+
+    @Test
     fun `empty days means every day`() {
         val rule = Rule(
             "always",

@@ -6,6 +6,6 @@
   "confidence": "HIGH",
   "reasonCode": "LOCAL_RULE_TIME_WINDOW",
   "matchedRuleId": "rule-demo-night-promotion",
-  "decidedAtEpochMillis": 1764561602350,
+  "decidedAtEpochMillis": 1764599400000,
   "latencyMillis": 12
 }

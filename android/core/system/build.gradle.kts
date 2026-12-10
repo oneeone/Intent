@@ -16,6 +16,8 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:notification"))
+    implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit4)
 }

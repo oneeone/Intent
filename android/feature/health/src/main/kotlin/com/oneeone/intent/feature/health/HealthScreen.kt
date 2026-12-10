@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.HealthState
+import com.oneeone.intent.model.VerificationLevel
 
 
 private val BrandIndigo: Color
@@ -61,13 +62,14 @@ fun HealthScreen(
     onToggleProtection: () -> Unit,
     onRefresh: () -> Unit,
     onBack: () -> Unit,
-    accessGranted: Boolean = true,
+    accessGranted: Boolean = healthState.notificationAccessGranted,
     onOpenPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 授权缺失比暂停更靠前：没授权时能力明细里的「通知访问」就是 false，别照 Fake 报 true
     val state = if (!accessGranted) AppRunState.UNCONFIGURED else healthState.appState
     val running = state == AppRunState.RUNNING || state == AppRunState.DEGRADED
+    val protectionEnabled = running || state == AppRunState.DANGER_PAUSED
     val capabilities = listOf(
         "通知访问" to accessGranted,
         "免打扰策略" to healthState.policyAccessGranted,
@@ -77,6 +79,29 @@ fun HealthScreen(
         "代理提醒" to healthState.proxyAlertAvailable,
     )
     val available = capabilities.count { it.second }
+    val (verificationTitle, verificationDescription, verificationBadge) = when (healthState.verificationLevel) {
+        VerificationLevel.FAKE_ONLY -> Triple(
+            "模拟验证",
+            "当前结果来自 Fake 能力，只用于验证状态流转",
+            "Fake",
+        )
+        VerificationLevel.EMULATOR_VERIFIED -> Triple(
+            "模拟器验证",
+            "系统接入已通过模拟器验证，设备差异仍需真机复核",
+            "模拟器",
+        )
+        VerificationLevel.DEVICE_REQUIRED -> Triple(
+            "系统 API 探测",
+            "已接入 Android 系统状态；由于团队无真机，设备行为仍待验证",
+            "待真机",
+        )
+        VerificationLevel.DEVICE_VERIFIED -> Triple(
+            "真机验证",
+            "系统权限、监听连接与代理提醒已通过设备验证",
+            "已验证",
+        )
+    }
+    val verificationComplete = healthState.verificationLevel == VerificationLevel.DEVICE_VERIFIED
 
     Column(
         modifier = modifier
@@ -191,15 +216,20 @@ fun HealthScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("模拟模式", fontSize = 13.sp, color = TextPrimary)
+                Text(verificationTitle, fontSize = 13.sp, color = TextPrimary)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "当前用演示数据跑界面，通知监听与拦截尚未接真机系统",
+                    verificationDescription,
                     fontSize = 11.sp,
                     color = TextSecondary,
                 )
             }
-            Text("已开启", fontSize = 11.sp, color = AlertOrange, fontWeight = FontWeight.Medium)
+            Text(
+                verificationBadge,
+                fontSize = 11.sp,
+                color = if (verificationComplete) ProtectGreen else AlertOrange,
+                fontWeight = FontWeight.Medium,
+            )
         }
 
         if (healthState.limitations.isNotEmpty()) {
@@ -235,12 +265,12 @@ fun HealthScreen(
                 onClick = onToggleProtection,
                 modifier = Modifier.fillMaxWidth().height(46.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (running) Color.White else BrandTeal,
-                    contentColor = if (running) BrandIndigo else Color.White,
+                    containerColor = if (protectionEnabled) Color.White else BrandTeal,
+                    contentColor = if (protectionEnabled) BrandIndigo else Color.White,
                 ),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                Text(if (running) "暂停保护" else "开启保护", fontSize = 14.sp)
+                Text(if (protectionEnabled) "暂停保护" else "开启保护", fontSize = 14.sp)
             }
         }
         Spacer(Modifier.height(28.dp))

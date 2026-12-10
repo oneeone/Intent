@@ -1,0 +1,104 @@
+package com.oneeone.intent.system
+
+import com.oneeone.intent.model.AppRunState
+import com.oneeone.intent.model.VerificationLevel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlatformCapabilityTest {
+    private fun snapshot(enabled: Boolean = false) = SystemCapabilitySnapshot(
+        protectionEnabled = enabled,
+        notificationAccessGranted = true,
+        policyAccessGranted = true,
+        notificationPostingGranted = true,
+        listenerConnected = true,
+        preSilenceAvailable = false,
+        proxyAlertAvailable = true,
+        verificationLevel = VerificationLevel.FAKE_ONLY,
+    )
+
+    @Test
+    fun `fake capability toggles protection through shared reducer`() = runBlocking {
+        val capability = FakePlatformCapability(snapshot())
+
+        assertEquals(AppRunState.READY_PAUSED, capability.healthState.value.appState)
+        capability.setProtectionEnabled(true)
+
+        assertTrue(capability.protectionEnabled.value)
+        assertEquals(AppRunState.DEGRADED, capability.healthState.value.appState)
+    }
+
+    @Test
+    fun `fake snapshot can simulate listener failure`() = runBlocking {
+        val capability = FakePlatformCapability(snapshot(enabled = true))
+
+        capability.updateSnapshot(snapshot(enabled = true).copy(listenerConnected = false))
+
+        assertEquals(AppRunState.DANGER_PAUSED, capability.healthState.value.appState)
+    }
+
+    @Test
+    fun `fake publisher records proxy alert`() = runBlocking {
+        val publisher = FakeProxyAlertPublisher()
+        val capability = FakePlatformCapability(snapshot(), publisher)
+        val request = ProxyAlertRequest(7, "重要通知", "验证码即将过期")
+
+        val result = capability.publishProxyAlert(request)
+
+        assertEquals(CapabilityResult.Success, result)
+        assertEquals(listOf(request), publisher.published)
+    }
+
+    @Test
+    fun `android implementation accepts replaceable probe and publisher`() = runBlocking {
+        var current = snapshot(enabled = false)
+        val publisher = FakeProxyAlertPublisher()
+        val capability = AndroidPlatformCapability(
+            probe = SystemCapabilityProbe { enabled -> current.copy(protectionEnabled = enabled) },
+            proxyAlertPublisher = publisher,
+        )
+
+        capability.setProtectionEnabled(true)
+        assertTrue(capability.protectionEnabled.value)
+        assertEquals(AppRunState.DEGRADED, capability.healthState.value.appState)
+
+        current = current.copy(notificationAccessGranted = false, listenerConnected = false)
+        capability.refreshHealth()
+        assertFalse(capability.healthState.value.notificationAccessGranted)
+        assertEquals(AppRunState.UNCONFIGURED, capability.healthState.value.appState)
+    }
+
+    @Test
+    fun `android implementation does not arm protection before access is granted`() {
+        val unavailable = snapshot(enabled = true).copy(
+            notificationAccessGranted = false,
+            listenerConnected = false,
+        )
+        val capability = AndroidPlatformCapability(
+            probe = SystemCapabilityProbe { unavailable },
+            proxyAlertPublisher = FakeProxyAlertPublisher(),
+            initialProtectionEnabled = true,
+        )
+
+        assertFalse(capability.protectionEnabled.value)
+        assertEquals(AppRunState.UNCONFIGURED, capability.healthState.value.appState)
+    }
+
+    @Test
+    fun `disconnected listener keeps armed intent but reports recoverable failure`() = runBlocking {
+        val disconnected = snapshot().copy(listenerConnected = false)
+        val capability = AndroidPlatformCapability(
+            probe = SystemCapabilityProbe { enabled -> disconnected.copy(protectionEnabled = enabled) },
+            proxyAlertPublisher = FakeProxyAlertPublisher(),
+        )
+
+        val result = capability.setProtectionEnabled(true)
+
+        assertTrue(capability.protectionEnabled.value)
+        assertEquals(AppRunState.DANGER_PAUSED, capability.healthState.value.appState)
+        assertTrue(result is CapabilityResult.Failure && result.recoverable)
+    }
+}

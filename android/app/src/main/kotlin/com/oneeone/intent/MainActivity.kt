@@ -80,7 +80,6 @@ import com.oneeone.intent.ui.CompletedScreen
 import com.oneeone.intent.ui.HelpScreen
 import com.oneeone.intent.ui.HomeScreen
 import com.oneeone.intent.ui.IntentTheme
-import com.oneeone.intent.ui.hasNotificationAccess
 import com.oneeone.intent.ui.openNotificationAccessSettings
 import com.oneeone.intent.ui.LoginScreen
 import com.oneeone.intent.ui.PrivacyScreen
@@ -196,14 +195,13 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val cloudAiEnabled by mainViewModel.cloudAiEnabled.collectAsStateWithLifecycle()
     val retentionDays by mainViewModel.retentionDays.collectAsStateWithLifecycle()
 
-    // 通知访问权限要按真实状态判断：Fake 的健康状态里这一项恒为 true，
-    // 但用户实际没勾过「通知使用权」，首页若照 Fake 显示就成了骗人的「保护中」。
+    // 系统权限、监听连接和健康页统一读取 MainViewModel 的真实 HealthState。
     val uiContext = LocalContext.current
-    var accessGranted by remember { mutableStateOf(hasNotificationAccess(uiContext)) }
+    val accessGranted = healthState.notificationAccessGranted
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, uiContext) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) accessGranted = hasNotificationAccess(uiContext)
+            if (event == Lifecycle.Event.ON_RESUME) mainViewModel.refreshHealth()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -545,7 +543,6 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     onToggleProtection = mainViewModel::toggleProtection,
                     onRefresh = mainViewModel::refreshHealth,
                     onBack = { navController.popBackStack() },
-                    accessGranted = accessGranted,
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
                 )
             }

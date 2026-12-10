@@ -15,7 +15,7 @@ class RiskGuardTest {
     fun `otp can never be archived by cloud suggestion`() {
         val envelope = NotificationEnvelope(
             eventId = "event-otp",
-            notificationKey = "key-otp",
+            notificationKey = "fake|test|otp",
             packageName = "com.example.bank",
             postedAtEpochMillis = 1,
             title = "安全验证",

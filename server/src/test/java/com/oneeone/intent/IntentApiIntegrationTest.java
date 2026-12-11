@@ -83,7 +83,7 @@ class IntentApiIntegrationTest {
                                   "eventId": "evt-2",
                                   "packageName": "com.example.chat",
                                   "title": "新消息",
-                                  "content": "您有一条新的聊天消息"
+                                  "content": "对方发来一条私聊"
                                 }
                                 """))
                 .andExpect(status().isOk())
@@ -109,6 +109,44 @@ class IntentApiIntegrationTest {
                 .andExpect(jsonPath("$.data.category").value("FINANCE"))
                 .andExpect(jsonPath("$.data.risk").value("CRITICAL"))
                 .andExpect(jsonPath("$.data.suggestedAction").value("PROTECT"));
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void logisticsMessageStillClassifiesAsLogistics() throws Exception {
+        mockMvc.perform(post("/api/v1/notifications/classify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "eventId": "evt-4",
+                                  "packageName": "com.example.delivery",
+                                  "title": "包裹状态更新",
+                                  "content": "您的包裹已到达配送站，点击查看物流消息"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("LOGISTICS"))
+                .andExpect(jsonPath("$.data.suggestedAction").value("ARCHIVE"))
+                .andExpect(jsonPath("$.data.reasonCode").value("LOGISTICS"));
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void promotionMessageStillClassifiesAsPromotion() throws Exception {
+        mockMvc.perform(post("/api/v1/notifications/classify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "eventId": "evt-5",
+                                  "packageName": "com.example.shop",
+                                  "title": "限时优惠",
+                                  "content": "您有一张满减券，查看优惠消息"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("PROMOTION"))
+                .andExpect(jsonPath("$.data.suggestedAction").value("ARCHIVE"))
+                .andExpect(jsonPath("$.data.reasonCode").value("PROMOTION"));
     }
 
     @Test

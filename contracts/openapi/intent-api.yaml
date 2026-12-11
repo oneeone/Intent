@@ -303,6 +303,8 @@ components:
           type: array
           items:
             type: string
+        modelProfile:
+          $ref: "#/components/schemas/ModelProfile"
     RuleDraft:
       type: object
       required: [name, action, priority, confidence, requiresConfirmation]
@@ -378,6 +380,8 @@ components:
         reasonCode:
           type: string
           enum: [OTP_PROTECTED, FINANCE_PROTECTED, HUMAN_MESSAGE, LOGISTICS, PROMOTION, UNKNOWN_PROTECTED]
+        modelProfile:
+          $ref: "#/components/schemas/ModelProfile"
     RegisterRequest:
       type: object
       required: [username, password]
@@ -456,3 +460,24 @@ components:
     ConfidenceLevel:
       type: string
       enum: [LOW, MEDIUM, HIGH]
+    ModelProfile:
+      type: object
+      description: 模型调用的版本元数据，用于问题复现与回归定位。
+      required: [provider, modelId, promptVersion, schemaVersion]
+      properties:
+        provider:
+          type: string
+          description: 模型供应商标识。
+          example: mock
+        modelId:
+          type: string
+          description: 具体模型标识。
+          example: intent-mock-1
+        promptVersion:
+          type: string
+          description: 提示模板版本。
+          example: prompt-v1
+        schemaVersion:
+          type: string
+          description: 输出契约 Schema 版本。
+          example: "1.0"

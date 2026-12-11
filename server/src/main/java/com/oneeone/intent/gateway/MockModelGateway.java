@@ -78,7 +78,7 @@ public class MockModelGateway implements ModelGateway {
         if (containsAny(text, "[otp]", "验证码", "动态码")) {
             return classification("OTP", "HIGH", "HIGH", "PROTECT", "OTP_PROTECTED");
         }
-        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款")) {
+        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款", "退款", "转账")) {
             return classification("FINANCE", "CRITICAL", "HIGH", "PROTECT", "FINANCE_PROTECTED");
         }
         if (containsAny(text, "快递", "物流", "包裹", "配送")) {
@@ -86,6 +86,10 @@ public class MockModelGateway implements ModelGateway {
         }
         if (containsAny(text, "促销", "广告", "优惠", "折扣")) {
             return classification("PROMOTION", "LOW", "MEDIUM", "ARCHIVE", "PROMOTION");
+        }
+        // 真人消息放在物流/促销之后，关键词收窄，避免「物流消息」「优惠消息」被误判为 ALERT。
+        if (containsAny(text, "私聊", "聊天记录", "对方", "回复我")) {
+            return classification("HUMAN_MESSAGE", "LOW", "MEDIUM", "ALERT", "HUMAN_MESSAGE");
         }
         return classification("UNKNOWN", "MEDIUM", "LOW", "PROTECT", "UNKNOWN_PROTECTED");
     }
@@ -108,10 +112,10 @@ public class MockModelGateway implements ModelGateway {
 
     private String detectCategory(String text) {
         if (containsAny(text, "验证码", "otp")) return "OTP";
-        if (containsAny(text, "支付", "银行卡", "金额")) return "FINANCE";
+        if (containsAny(text, "支付", "银行卡", "金额", "退款")) return "FINANCE";
         if (containsAny(text, "快递", "物流", "包裹")) return "LOGISTICS";
         if (containsAny(text, "促销", "广告", "优惠")) return "PROMOTION";
-        if (containsAny(text, "聊天", "消息", "联系人")) return "HUMAN_MESSAGE";
+        if (containsAny(text, "私聊", "聊天记录", "对方", "回复我")) return "HUMAN_MESSAGE";
         return "UNKNOWN";
     }
 

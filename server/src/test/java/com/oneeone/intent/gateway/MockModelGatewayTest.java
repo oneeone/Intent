@@ -77,6 +77,39 @@ class MockModelGatewayTest {
     }
 
     @Test
+    void classificationAlertsHumanPrivateMessage() {
+        JsonNode out = gateway.complete(classifyTask("新消息", "对方发来一条私聊")).output();
+        assertEquals("HUMAN_MESSAGE", out.path("category").asText());
+        assertEquals("ALERT", out.path("suggestedAction").asText());
+        assertEquals("HUMAN_MESSAGE", out.path("reasonCode").asText());
+    }
+
+    @Test
+    void classificationKeepsLogisticsMessageAsLogistics() {
+        JsonNode out = gateway.complete(
+                classifyTask("包裹状态更新", "您的包裹已到达配送站，点击查看物流消息")).output();
+        assertEquals("LOGISTICS", out.path("category").asText());
+        assertEquals("ARCHIVE", out.path("suggestedAction").asText());
+    }
+
+    @Test
+    void classificationKeepsPromotionMessageAsPromotion() {
+        JsonNode out = gateway.complete(
+                classifyTask("限时优惠", "您有一张满减券，查看优惠消息")).output();
+        assertEquals("PROMOTION", out.path("category").asText());
+        assertEquals("ARCHIVE", out.path("suggestedAction").asText());
+    }
+
+    @Test
+    void classificationProtectsRefundFinance() {
+        JsonNode out = gateway.complete(
+                classifyTask("退款到账", "您的退款 [amount] 已原路退回")).output();
+        assertEquals("FINANCE", out.path("category").asText());
+        assertEquals("CRITICAL", out.path("risk").asText());
+        assertEquals("PROTECT", out.path("suggestedAction").asText());
+    }
+
+    @Test
     void evaluationSamplesAreDeterministic() {
         List<String> otpSamples = List.of("您的验证码为 [OTP]", "验证码：123456", "动态码已发送");
         for (String text : otpSamples) {

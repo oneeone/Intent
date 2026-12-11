@@ -40,7 +40,7 @@ class AuthorizedCloudTransport(
         }
 
         val authorized = when {
-            request.headers.containsKey(AUTHORIZATION_HEADER) -> request
+            hasHeader(request.headers, AUTHORIZATION_HEADER) -> request
             session == null -> request
             else -> request.copy(
                 headers = request.headers +
@@ -54,6 +54,10 @@ class AuthorizedCloudTransport(
         }
         return response
     }
+
+    /** HTTP 头名称不区分大小写；调用方以 authorization/AUTHORIZATION 等形式提供时同样视为已显式设置。 */
+    private fun hasHeader(headers: Map<String, String>, name: String): Boolean =
+        headers.keys.any { it.equals(name, ignoreCase = true) }
 
     companion object {
         const val AUTHORIZATION_HEADER = "Authorization"

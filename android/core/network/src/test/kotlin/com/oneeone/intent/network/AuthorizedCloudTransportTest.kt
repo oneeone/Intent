@@ -48,6 +48,25 @@ class AuthorizedCloudTransportTest {
     }
 
     @Test
+    fun `does not override lowercase authorization header`() {
+        tokenStore.save(session(expiresAtMillis = 2_000_000L))
+
+        runBlocking {
+            authorizedTransport.execute(
+                CloudRequest(
+                    method = "POST",
+                    path = "/api/v1/rules/compile",
+                    headers = mapOf("authorization" to "Bearer caller"),
+                ),
+            )
+        }
+
+        val headers = transport.lastRequest?.headers ?: emptyMap()
+        assertEquals("Bearer caller", headers["authorization"])
+        assertFalse(headers.containsKey(AuthorizedCloudTransport.AUTHORIZATION_HEADER))
+    }
+
+    @Test
     fun `does not inject expired token and clears it`() {
         tokenStore.save(session(expiresAtMillis = 999_999L))
 

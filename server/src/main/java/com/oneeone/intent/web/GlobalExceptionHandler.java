@@ -2,6 +2,7 @@ package com.oneeone.intent.web;
 
 import com.oneeone.intent.api.ApiResponse;
 import com.oneeone.intent.api.ErrorCode;
+import com.oneeone.intent.gateway.ModelGatewayException;
 import com.oneeone.intent.user.InvalidCredentialsException;
 import com.oneeone.intent.user.UserAlreadyExistsException;
 import org.slf4j.Logger;
@@ -52,6 +53,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ApiResponse<Void>> invalidCredentials(InvalidCredentialsException exception) {
         return build(ErrorCode.INVALID_CREDENTIALS, exception.getMessage(), null);
+    }
+
+    @ExceptionHandler(ModelGatewayException.class)
+    public ResponseEntity<ApiResponse<Void>> modelGateway(ModelGatewayException exception) {
+        log.warn("模型网关异常 requestId={} code={}", MDC.get("requestId"), exception.getErrorCode());
+        return build(exception.getErrorCode(), exception.getMessage(), null);
     }
 
     @ExceptionHandler(Exception.class)

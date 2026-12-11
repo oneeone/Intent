@@ -13,7 +13,13 @@
       "confidence": "MEDIUM",
       "requiresConfirmation": true
     },
-    "warnings": ["当前为确定性 Mock 结果，保存前必须由用户确认"]
+    "warnings": ["当前为确定性 Mock 结果，保存前必须由用户确认"],
+    "modelProfile": {
+      "provider": "mock",
+      "modelId": "intent-mock-1",
+      "promptVersion": "prompt-v1",
+      "schemaVersion": "1.0"
+    }
   },
   "retryable": false,
   "schemaVersion": "1.0"

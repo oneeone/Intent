@@ -1,60 +1,87 @@
 package com.oneeone.intent.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.oneeone.intent.gateway.ModelGateway;
+import com.oneeone.intent.gateway.ModelOutputValidator;
+import com.oneeone.intent.gateway.ModelResult;
+import com.oneeone.intent.gateway.ModelTask;
+import com.oneeone.intent.gateway.ModelTaskType;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import static com.oneeone.intent.api.ApiModels.*;
 
+/**
+ * 规则编译应用服务：组装脱敏输入，通过 {@link ModelGateway} 调用模型，
+ * 校验模型输出后映射为受约束的 {@link RuleDraft}。模型返回的草案必须由用户在端侧确认，
+ * 服务端不会返回可直接落库的规则。
+ */
 @Service
 public class RuleCompilationService {
-    public RuleDraftResponse compile(CompileRuleRequest request) {
-        String normalized = request.text().toLowerCase(Locale.ROOT);
-        DecisionAction action = containsAny(normalized, "提醒", "重要", "不要错过")
-                ? DecisionAction.ALERT
-                : DecisionAction.ARCHIVE;
-        NotificationCategory category = detectCategory(normalized);
-        String keyword = extractSafeKeyword(normalized);
+    private final ModelGateway modelGateway;
+    private final ModelOutputValidator validator;
+    private final ObjectMapper objectMapper;
 
-        RuleDraft draft = new RuleDraft(
-                "待确认规则",
-                List.of(),
-                keyword.isBlank() ? List.of() : List.of(keyword),
-                category == NotificationCategory.UNKNOWN ? List.of() : List.of(category),
-                action,
-                action == DecisionAction.ALERT ? 80 : 50,
-                ConfidenceLevel.MEDIUM,
-                true
+    public RuleCompilationService(
+            ModelGateway modelGateway,
+            ModelOutputValidator validator,
+            ObjectMapper objectMapper
+    ) {
+        this.modelGateway = modelGateway;
+        this.validator = validator;
+        this.objectMapper = objectMapper;
+    }
+
+    public RuleDraftResponse compile(CompileRuleRequest request) {
+        ObjectNode input = objectMapper.createObjectNode();
+        input.put("text", request.text());
+        input.put("locale", request.locale());
+
+        ModelResult result = modelGateway.complete(
+                new ModelTask(ModelTaskType.RULE_COMPILATION, input, currentRequestId()));
+        validator.validate(ModelTaskType.RULE_COMPILATION, result.output());
+
+        JsonNode draft = result.output();
+        RuleDraft ruleDraft = new RuleDraft(
+                draft.path("name").asText(),
+                toStringList(draft.path("packageNames")),
+                toStringList(draft.path("keywords")),
+                toCategoryList(draft.path("categories")),
+                DecisionAction.valueOf(draft.path("action").asText()),
+                draft.path("priority").asInt(),
+                ConfidenceLevel.valueOf(draft.path("confidence").asText()),
+                draft.path("requiresConfirmation").asBoolean()
         );
 
         return new RuleDraftResponse(
-                draft,
-                List.of("当前为确定性 Mock 结果，保存前必须由用户确认")
+                ruleDraft,
+                List.of("当前为确定性 Mock 结果，保存前必须由用户确认"),
+                result.profile()
         );
     }
 
-    private NotificationCategory detectCategory(String text) {
-        if (containsAny(text, "验证码", "otp")) return NotificationCategory.OTP;
-        if (containsAny(text, "支付", "银行卡", "金额", "退款")) return NotificationCategory.FINANCE;
-        if (containsAny(text, "快递", "物流", "包裹")) return NotificationCategory.LOGISTICS;
-        if (containsAny(text, "促销", "广告", "优惠")) return NotificationCategory.PROMOTION;
-        if (containsAny(text, "聊天", "消息", "联系人")) return NotificationCategory.HUMAN_MESSAGE;
-        return NotificationCategory.UNKNOWN;
-    }
-
-    private String extractSafeKeyword(String text) {
-        return List.of("验证码", "快递", "物流", "包裹", "促销", "广告", "优惠")
-                .stream()
-                .filter(text::contains)
-                .findFirst()
-                .orElse("");
-    }
-
-    private boolean containsAny(String text, String... candidates) {
-        for (String candidate : candidates) {
-            if (text.contains(candidate)) return true;
+    private List<String> toStringList(JsonNode node) {
+        List<String> values = new ArrayList<>();
+        if (node != null && node.isArray()) {
+            node.forEach(item -> values.add(item.asText()));
         }
-        return false;
+        return List.copyOf(values);
+    }
+
+    private List<NotificationCategory> toCategoryList(JsonNode node) {
+        List<NotificationCategory> values = new ArrayList<>();
+        if (node != null && node.isArray()) {
+            node.forEach(item -> values.add(NotificationCategory.valueOf(item.asText())));
+        }
+        return List.copyOf(values);
+    }
+
+    private String currentRequestId() {
+        return MDC.get("requestId");
     }
 }

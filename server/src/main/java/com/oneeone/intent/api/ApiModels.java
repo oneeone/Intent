@@ -1,5 +1,6 @@
 package com.oneeone.intent.api;
 
+import com.oneeone.intent.gateway.ModelProfile;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -35,7 +36,11 @@ public final class ApiModels {
     ) {
     }
 
-    public record RuleDraftResponse(RuleDraft draft, List<String> warnings) {
+    public record RuleDraftResponse(
+            RuleDraft draft,
+            List<String> warnings,
+            ModelProfile modelProfile
+    ) {
     }
 
     public record ClassifyNotificationRequest(
@@ -52,7 +57,8 @@ public final class ApiModels {
             RiskLevel risk,
             ConfidenceLevel confidence,
             DecisionAction suggestedAction,
-            String reasonCode
+            String reasonCode,
+            ModelProfile modelProfile
     ) {
     }
 }

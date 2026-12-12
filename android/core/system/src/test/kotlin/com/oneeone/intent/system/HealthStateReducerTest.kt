@@ -48,6 +48,15 @@ class HealthStateReducerTest {
     }
 
     @Test
+    fun `missing notification posting permission is degraded`() {
+        val state = HealthStateReducer.reduce(
+            ready.copy(notificationPostingGranted = false, proxyAlertAvailable = false),
+        )
+
+        assertEquals(AppRunState.DEGRADED, state.appState)
+    }
+
+    @Test
     fun `all capabilities available is running`() {
         val state = HealthStateReducer.reduce(ready)
 

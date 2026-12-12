@@ -114,6 +114,7 @@ class AndroidPlatformCapability(
         if (!healthState.value.proxyAlertAvailable) {
             return CapabilityResult.Failure("通知发送权限不可用", recoverable = true)
         }
+        request.validationFailure()?.let { return it }
         return proxyAlertPublisher.publish(request)
     }
 }
@@ -128,9 +129,7 @@ class AndroidProxyAlertPublisher(context: Context) : ProxyAlertPublisher {
         if (!canPostNotifications(appContext)) {
             return CapabilityResult.Failure("通知发送权限不可用", recoverable = true)
         }
-        if (request.title.isBlank() || request.content.isBlank()) {
-            return CapabilityResult.Failure("代理提醒标题和内容不能为空", recoverable = true)
-        }
+        request.validationFailure()?.let { return it }
 
         return runCatching {
             ensureChannel()

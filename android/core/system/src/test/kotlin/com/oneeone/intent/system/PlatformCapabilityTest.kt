@@ -53,6 +53,31 @@ class PlatformCapabilityTest {
     }
 
     @Test
+    fun `fake capability rejects invalid proxy alert before publisher`() = runBlocking {
+        val publisher = FakeProxyAlertPublisher()
+        val capability = FakePlatformCapability(snapshot(), publisher)
+
+        val result = capability.publishProxyAlert(ProxyAlertRequest(8, " ", "验证码即将过期"))
+
+        assertTrue(result is CapabilityResult.Failure && result.recoverable)
+        assertTrue(publisher.published.isEmpty())
+    }
+
+    @Test
+    fun `fake capability does not invoke publisher when proxy alert is unavailable`() = runBlocking {
+        val publisher = FakeProxyAlertPublisher()
+        val capability = FakePlatformCapability(
+            snapshot().copy(proxyAlertAvailable = false),
+            publisher,
+        )
+
+        val result = capability.publishProxyAlert(ProxyAlertRequest(9, "重要通知", "验证码即将过期"))
+
+        assertTrue(result is CapabilityResult.Unsupported)
+        assertTrue(publisher.published.isEmpty())
+    }
+
+    @Test
     fun `android implementation accepts replaceable probe and publisher`() = runBlocking {
         var current = snapshot(enabled = false)
         val publisher = FakeProxyAlertPublisher()
@@ -69,6 +94,20 @@ class PlatformCapabilityTest {
         capability.refreshHealth()
         assertFalse(capability.healthState.value.notificationAccessGranted)
         assertEquals(AppRunState.UNCONFIGURED, capability.healthState.value.appState)
+    }
+
+    @Test
+    fun `android implementation rejects invalid proxy alert before publisher`() = runBlocking {
+        val publisher = FakeProxyAlertPublisher()
+        val capability = AndroidPlatformCapability(
+            probe = SystemCapabilityProbe { enabled -> snapshot(enabled) },
+            proxyAlertPublisher = publisher,
+        )
+
+        val result = capability.publishProxyAlert(ProxyAlertRequest(10, "重要通知", ""))
+
+        assertTrue(result is CapabilityResult.Failure && result.recoverable)
+        assertTrue(publisher.published.isEmpty())
     }
 
     @Test

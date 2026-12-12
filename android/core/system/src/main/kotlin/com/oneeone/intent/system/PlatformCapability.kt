@@ -72,7 +72,13 @@ data class ProxyAlertRequest(
     val notificationId: Int,
     val title: String,
     val content: String,
-)
+) {
+    internal fun validationFailure(): CapabilityResult.Failure? = when {
+        title.isBlank() -> CapabilityResult.Failure("代理提醒标题不能为空", recoverable = true)
+        content.isBlank() -> CapabilityResult.Failure("代理提醒内容不能为空", recoverable = true)
+        else -> null
+    }
+}
 
 fun interface ProxyAlertPublisher {
     suspend fun publish(request: ProxyAlertRequest): CapabilityResult
@@ -117,6 +123,7 @@ class FakePlatformCapability(
         if (!snapshot.proxyAlertAvailable) {
             return CapabilityResult.Unsupported("当前 Fake 场景未提供代理提醒能力")
         }
+        request.validationFailure()?.let { return it }
         return proxyAlertPublisher.publish(request)
     }
 

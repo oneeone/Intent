@@ -39,6 +39,7 @@ dependencies {
     implementation(project(":core:rule"))
     implementation(project(":core:safety"))
     implementation(project(":core:notification"))
+    implementation(project(":core:processing"))
     implementation(project(":core:system"))
     implementation(project(":core:data"))
     implementation(project(":core:network"))

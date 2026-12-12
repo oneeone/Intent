@@ -620,10 +620,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("cloud_ai", enabled).apply()
     }
 
-    /** 保留周期：1/5/30 天或 0（不自动清理）。超过周期的通知不再出现在收纳箱。 */
+    /** 保留周期：1/5/30 天或 0（不自动清理）。改了周期就立刻按新周期清一次，不等下次启动。 */
     fun setRetentionDays(days: Int) {
         _retentionDays.value = days
         prefs.edit().putInt("retention_days", days).apply()
+        viewModelScope.launch { pruneExpiredRecords(days) }
+    }
+
+    /**
+     * 保留周期真正生效：超过周期的通知和处理记录从内存与本机存储里删掉，而不只是在列表上过滤。
+     *
+     * 数据层目前只有 clear/save 两个写口，所以按「清掉再写回留下的那部分」实现；
+     * 等数据层提供按时间删除的方法后，这里换成一次调用即可，调用点不用改。
+     */
+    private suspend fun pruneExpiredRecords(days: Int = _retentionDays.value): Int {
+        if (days <= 0) return 0
+        val cutoff = System.currentTimeMillis() - days * DAY_MILLIS
+        val kept = rawRecords.value.filter { it.envelope.postedAtEpochMillis >= cutoff }
+        val removed = rawRecords.value.size - kept.size
+        val keptDone = completedAt.value.filterValues { it >= cutoff }
+        if (removed <= 0 && keptDone.size == completedAt.value.size) return 0
+        notificationRepository.clear()
+        kept.forEach { notificationRepository.save(it) }
+        completedAt.value = keptDone
+        prefs.edit()
+            .putString(storeKey("records"), LocalStore.encodeRecords(kept))
+            .putString(storeKey("completed"), LocalStore.encodeCompleted(keptDone))
+            .apply()
+        return removed
     }
 
     /** 导出用的整包 JSON：规则、判断记录和纠错记录各一段。 */
@@ -705,13 +729,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val previousRuleIds = rules.value.map { it.id }
         // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
         val cleared = prefs.getBoolean(storeKey("cleared", id), false)
-        completedAt.value = LocalStore.decodeCompleted(completedJson)
+        // 装回来之前先按保留周期过一遍：过期的不进内存，也不留在存储里
+        val days = _retentionDays.value
+        val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
+        val keptRecords = restoredRecords.filter { days <= 0 || it.envelope.postedAtEpochMillis >= cutoff }
+        val storedDone = LocalStore.decodeCompleted(completedJson)
+        val keptDone = storedDone.filterValues { days <= 0 || it >= cutoff }
+        completedAt.value = keptDone
         _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
 
         viewModelScope.launch {
             notificationRepository.clear()
-            restoredRecords.ifEmpty { if (cleared) emptyList() else buildInitialRecords() }
-                .forEach { notificationRepository.save(it) }
+            // 存储里本来就没有记录时才算首次，才灌示例数据；被保留周期清空的不算
+            val toLoad = when {
+                keptRecords.isNotEmpty() -> keptRecords
+                restoredRecords.isEmpty() && !cleared -> buildInitialRecords()
+                else -> emptyList()
+            }
+            toLoad.forEach { notificationRepository.save(it) }
+            // 有过期记录就顺手把存储也改成清理后的样子，别等下次写
+            if (keptRecords.size != restoredRecords.size || keptDone.size != storedDone.size) {
+                prefs.edit()
+                    .putString(storeKey("records", id), LocalStore.encodeRecords(keptRecords))
+                    .putString(storeKey("completed", id), LocalStore.encodeCompleted(keptDone))
+                    .apply()
+            }
             previousRuleIds.forEach { ruleRepository.delete(it) }
             restoredRules.ifEmpty { seedRules }.forEach { ruleRepository.save(it) }
         }

@@ -1,6 +1,7 @@
 package com.oneeone.intent.user;
 
 import com.oneeone.intent.security.JwtService;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -38,7 +39,13 @@ public class AuthService {
             throw new UserAlreadyExistsException(username);
         }
         User user = new User(username, passwordEncoder.encode(request.password()), Role.USER);
-        userRepository.save(user);
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            // 并发注册竞争：existsByUsername 检查通过后，由数据库唯一约束兜底，
+            // 将唯一约束冲突映射为 409 USER_ALREADY_EXISTS，而不是 500。
+            throw new UserAlreadyExistsException(username);
+        }
         return authResponse(user);
     }
 

@@ -1,6 +1,6 @@
 {
   "eventId": "evt-demo-001",
-  "notificationKey": "com.example.delivery|42",
+  "notificationKey": "android|com.example.delivery|42",
   "packageName": "com.example.delivery",
   "channelId": "delivery_status",
   "postedAtEpochMillis": 1764561600000,

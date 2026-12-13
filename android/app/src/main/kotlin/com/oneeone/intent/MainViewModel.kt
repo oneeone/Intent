@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.decision.LocalDecisionService
 import com.oneeone.intent.feature.inbox.CorrectionReason
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
@@ -29,7 +30,6 @@ import com.oneeone.intent.notification.FakeNotificationSource
 import com.oneeone.intent.notification.NotificationEventBus
 import com.oneeone.intent.processing.IngressProcessingResult
 import com.oneeone.intent.processing.NotificationIngressProcessor
-import com.oneeone.intent.rule.RuleEngine
 import com.oneeone.intent.safety.RiskGuard
 import com.oneeone.intent.system.AndroidPlatformCapability
 import com.oneeone.intent.system.CapabilityResult
@@ -64,7 +64,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         context = app,
         initialProtectionEnabled = prefs.getBoolean("protection", true),
     )
-    private val ruleEngine = RuleEngine()
+    private val localDecisionService = LocalDecisionService()
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
 
@@ -99,8 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         NotificationIngressProcessor(
             notificationRepository = notificationRepository,
             rulesProvider = { rules.value },
-            decide = ruleEngine::decide,
-            applySafety = riskGuard::apply,
+            decide = localDecisionService::decide,
         )
     }
 
@@ -591,7 +590,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
             )
-            val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
+            val decision = localDecisionService.decide(envelope, rules.value)
             notificationRepository.save(NotificationRecord(envelope, decision))
         }
     }
@@ -967,7 +966,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun buildInitialRecords(): List<NotificationRecord> = FakeNotificationSource.samples().map { envelope ->
-        val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, seedRules))
+        val decision = localDecisionService.decide(envelope, seedRules)
         NotificationRecord(envelope, decision)
     }
 }

@@ -36,7 +36,7 @@ android {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":feature:common"))
-    implementation(project(":core:rule"))
+    implementation(project(":core:decision"))
     implementation(project(":core:safety"))
     implementation(project(":core:notification"))
     implementation(project(":core:processing"))

@@ -3,6 +3,7 @@ package com.oneeone.intent.processing
 import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.data.NotificationRepository
+import com.oneeone.intent.decision.LocalDecisionService
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.NotificationEnvelope
@@ -10,6 +11,7 @@ import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.SensitiveSignal
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -71,7 +73,7 @@ class NotificationIngressProcessorTest {
             rulesProvider = { listOf(promotionRule) },
             decide = { envelope, rules ->
                 decisionCalls += 1
-                com.oneeone.intent.rule.RuleEngine().decide(envelope, rules)
+                LocalDecisionService().decide(envelope, rules)
             },
         )
 
@@ -93,7 +95,7 @@ class NotificationIngressProcessorTest {
             rulesProvider = { listOf(promotionRule) },
             decide = { envelope, rules ->
                 decisionCalls += 1
-                com.oneeone.intent.rule.RuleEngine().decide(envelope, rules)
+                LocalDecisionService().decide(envelope, rules)
             },
         )
         val event = envelope(notificationKey = "android|app|concurrent")
@@ -104,6 +106,54 @@ class NotificationIngressProcessorTest {
         assertEquals(7, results.count { it is IngressProcessingResult.Duplicate })
         assertEquals(1, decisionCalls)
         assertEquals(1, repository.observeRecords().first().size)
+    }
+
+    @Test
+    fun `new processor rejects key that repository already contains`() = runTest {
+        val existingEnvelope = envelope(eventId = "evt-before-restart", notificationKey = "android|app|persisted")
+        val existingRecord = NotificationRecord(
+            existingEnvelope,
+            LocalDecisionService().decide(existingEnvelope, listOf(promotionRule)),
+        )
+        val repository = InMemoryNotificationRepository(listOf(existingRecord))
+        var decisionCalls = 0
+        val recreatedProcessor = NotificationIngressProcessor(
+            notificationRepository = repository,
+            rulesProvider = { listOf(promotionRule) },
+            decide = { incoming, rules ->
+                decisionCalls += 1
+                LocalDecisionService().decide(incoming, rules)
+            },
+        )
+
+        val result = recreatedProcessor.process(
+            envelope(eventId = "evt-after-restart", notificationKey = "android|app|persisted"),
+        )
+
+        assertEquals(IngressProcessingResult.Duplicate("android|app|persisted"), result)
+        assertEquals(0, decisionCalls)
+        assertEquals("evt-before-restart", repository.observeRecords().first().single().envelope.eventId)
+    }
+
+    @Test
+    fun `different keys can reach repository save concurrently`() = runTest {
+        val repository = BlockingNotificationRepository()
+        val processor = NotificationIngressProcessor(repository, rulesProvider = { listOf(promotionRule) })
+
+        val first = async {
+            processor.process(envelope(eventId = "evt-a", notificationKey = "android|app|a"))
+        }
+        assertEquals("android|app|a", repository.enteredSave.receive())
+
+        val second = async {
+            processor.process(envelope(eventId = "evt-b", notificationKey = "android|app|b"))
+        }
+        assertEquals("android|app|b", repository.enteredSave.receive())
+
+        repository.releaseSave.send(Unit)
+        repository.releaseSave.send(Unit)
+        assertTrue(first.await() is IngressProcessingResult.Processed)
+        assertTrue(second.await() is IngressProcessingResult.Processed)
     }
 
     @Test
@@ -151,6 +201,27 @@ class NotificationIngressProcessorTest {
                 error("simulated storage failure")
             }
             records.value = listOf(record)
+        }
+
+        override suspend fun clear() {
+            records.value = emptyList()
+        }
+    }
+
+    private class BlockingNotificationRepository : NotificationRepository {
+        private val records = MutableStateFlow<List<NotificationRecord>>(emptyList())
+        val enteredSave = Channel<String>(capacity = Channel.UNLIMITED)
+        val releaseSave = Channel<Unit>(capacity = Channel.UNLIMITED)
+
+        override fun observeRecords(): Flow<List<NotificationRecord>> = records
+
+        override suspend fun getByEventId(eventId: String): NotificationRecord? =
+            records.value.firstOrNull { it.envelope.eventId == eventId }
+
+        override suspend fun save(record: NotificationRecord) {
+            enteredSave.send(record.envelope.notificationKey)
+            releaseSave.receive()
+            records.value = records.value + record
         }
 
         override suspend fun clear() {

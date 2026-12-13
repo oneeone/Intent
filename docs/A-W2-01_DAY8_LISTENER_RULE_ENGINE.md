@@ -9,20 +9,21 @@ StatusBarNotification
   -> NotificationMapper
   -> NotificationEventBus
   -> NotificationIngressProcessor
-  -> RuleEngine
-  -> RiskGuard
+  -> LocalDecisionService（RuleEngine + RiskGuard）
   -> NotificationRepository
   -> 收纳箱状态流
 ```
 
-`NotificationIngressProcessor` 是本链路的唯一编排入口。A 只负责调用 B 已冻结的
-`RuleEngine.decide(envelope, rules)`，不修改规则匹配、冲突排序和原因码语义。
+`NotificationIngressProcessor` 是监听接入的唯一编排入口。A 只负责调用 B 已冻结的
+`LocalDecisionService.decide(envelope, rules)`，不自行组合规则引擎与安全层，也不修改规则匹配、
+冲突排序、安全保护和原因码语义。
 
 ## 2. 去重口径
 
 - 去重键：`NotificationEnvelope.notificationKey`。
-- 同一通知即使重投时生成了不同 `eventId`，最近窗口内也只判断和保存一次。
-- 去重、判断、安全保护和保存由同一互斥区串行完成，避免并发回调穿透。
+- 同一通知即使重投时生成了不同 `eventId`，也只判断和保存一次。
+- 处理器先检查近期键缓存，再检查 Repository 已保存记录；进程或处理器重建后仍能识别重复通知。
+- 互斥区只保护去重键的检查、占用与释放，不包含规则判断和 Repository 写入；不同通知可以并行处理。
 - 默认保留最近 512 个通知键，超过后淘汰最早的键，避免集合无限增长。
 - 保存失败时撤销去重标记，下一次系统回调可以重新处理，避免“失败一次永久丢失”。
 - Repository 仍保留按 `notificationKey` 覆盖的最终防线，但正常重复回调不会再次调用规则引擎。
@@ -36,7 +37,7 @@ StatusBarNotification
 
 成员 A 依赖：
 
-- `RuleEngine.decide(NotificationEnvelope, List<Rule>): DecisionResult`
+- `LocalDecisionService.decide(NotificationEnvelope, List<Rule>): DecisionResult`
 - `Rule`、`DecisionResult` 和原因码的冻结语义
 - `NotificationRepository.save(NotificationRecord)`
 
@@ -56,7 +57,9 @@ StatusBarNotification
 3. 同一 `notificationKey` 的顺序重投只判断一次；
 4. 八个并发重复回调只有一个通过；
 5. 保存失败后同一通知可以重试；
-6. 订阅建立前发布的监听事件不会丢失。
+6. 订阅建立前发布的监听事件不会丢失；
+7. 处理器重建后会依据 Repository 历史记录继续去重；
+8. 不同通知不会因某一条 Repository 写入而被全局互斥锁阻塞。
 
 ## 6. 当前边界
 

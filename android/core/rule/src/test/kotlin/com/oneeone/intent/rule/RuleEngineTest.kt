@@ -410,5 +410,66 @@ class RuleEngineTest {
         assertEquals(RuleEngine.RULE_TIME_WINDOW, engineAt(12, 0).decide(envelope, listOf(rule)).reasonCode)
     }
 
+    @Test
+    fun `explain reports the same winner as decide`() {
+        val rules = listOf(
+            Rule("low", "低优先级", categories = setOf(NotificationCategory.LOGISTICS), action = DecisionAction.ARCHIVE, priority = 20),
+            Rule("high", "高优先级", keywords = setOf("取件"), action = DecisionAction.ALERT, priority = 80),
+        )
+        val engine = engineAt(12, 0)
+
+        val matches = engine.explain(envelope, rules)
+
+        assertEquals(listOf("high", "low"), matches.map { it.ruleId })
+        assertEquals(RuleMatchReason.HIT, matches.first().reason)
+        assertEquals(engine.decide(envelope, rules).matchedRuleId, matches.first { it.matched }.ruleId)
+    }
+
+    @Test
+    fun `explain marks rules blocked by exceptions`() {
+        val rule = Rule(
+            "narrow",
+            "带例外规则",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ALERT,
+            exceptions = RuleExceptions(titleKeywords = setOf("包裹")),
+        )
+
+        val matches = engineAt(12, 0).explain(envelope, listOf(rule))
+
+        assertEquals(RuleMatchReason.EXCEPTION_BLOCKED, matches.single().reason)
+    }
+
+    @Test
+    fun `explain marks rules outside the time window`() {
+        val rule = Rule(
+            "night",
+            "夜间规则",
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.SILENCE,
+            timeWindow = TimeWindow(startMinute = 22 * 60, endMinute = 23 * 60),
+        )
+
+        val matches = engineAt(12, 0).explain(envelope, listOf(rule))
+
+        assertEquals(RuleMatchReason.OUT_OF_TIME_WINDOW, matches.single().reason)
+    }
+
+    @Test
+    fun `explain marks disabled rules so the UI can explain silence`() {
+        val rule = Rule(
+            "off",
+            "停用规则",
+            enabled = false,
+            packageNames = setOf("com.example.delivery"),
+            action = DecisionAction.ARCHIVE,
+        )
+
+        val matches = engineAt(12, 0).explain(envelope, listOf(rule))
+
+        assertEquals(RuleMatchReason.DISABLED, matches.single().reason)
+        assertEquals(false, matches.single().matched)
+    }
+
     // endregion
 }

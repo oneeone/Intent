@@ -73,6 +73,34 @@ class RuleEngine(
     }
 
     /**
+     * 逐条给出规则的命中结论，用于回答「为什么是这条规则、其他几条为什么没中」。
+     *
+     * 返回顺序与 [decide] 的取舍顺序一致（priority 降序、version 降序、id 升序），
+     * 因此结果里第一个 [RuleMatchReason.HIT] 就是 [decide] 实际选中的那条。
+     * 停用的规则也会返回并标记 [RuleMatchReason.DISABLED]，便于解释「我建了规则却没生效」。
+     *
+     * 这是只读查询，不写 [DecisionResult]。IF-03 已冻结，解释信息不进决策结果字段。
+     */
+    fun explain(envelope: NotificationEnvelope, rules: List<Rule>): List<RuleMatch> {
+        val now = LocalDateTime.ofInstant(Instant.ofEpochMilli(clock()), zoneId)
+        val nowMinute = now.hour * 60 + now.minute
+        val today = DayOfWeek.valueOf(now.dayOfWeek.name)
+
+        return rules
+            .sortedWith(compareByDescending<Rule> { it.priority }.thenByDescending { it.version }.thenBy { it.id })
+            .map { rule ->
+                val reason = when {
+                    !rule.enabled -> RuleMatchReason.DISABLED
+                    rule.exceptions.hits(envelope) -> RuleMatchReason.EXCEPTION_BLOCKED
+                    !rule.isActiveAt(nowMinute, today) -> RuleMatchReason.OUT_OF_TIME_WINDOW
+                    !rule.matches(envelope) -> RuleMatchReason.CONDITION_NOT_MET
+                    else -> RuleMatchReason.HIT
+                }
+                RuleMatch(ruleId = rule.id, ruleName = rule.name, reason = reason)
+            }
+    }
+
+    /**
      * 命中规则时给出的原因码。
      *
      * 带时间窗的规则单独标出，便于后续排查「为什么这条通知在白天没被收纳」；
@@ -143,4 +171,35 @@ class RuleEngine(
         }
         return packageNames.isNotEmpty() || categories.isNotEmpty() || keywords.isNotEmpty()
     }
+}
+
+/**
+ * 一条规则在单次判定中的结论。只服务于解释与排查，不进入 IF-03 的 DecisionResult。
+ */
+data class RuleMatch(
+    val ruleId: String,
+    val ruleName: String,
+    val reason: RuleMatchReason,
+) {
+    val matched: Boolean get() = reason == RuleMatchReason.HIT
+}
+
+/**
+ * 规则的落选原因。顺序即判定顺序：停用、例外、时间窗、普通条件，最后才是命中。
+ */
+enum class RuleMatchReason {
+    /** 命中，且优先级最高，会被 [RuleEngine.decide] 选中。 */
+    HIT,
+
+    /** 例外条件命中，整条规则不生效。 */
+    EXCEPTION_BLOCKED,
+
+    /** 当前时刻不在时间窗内。 */
+    OUT_OF_TIME_WINDOW,
+
+    /** 包名、类别、关键词没有同时满足，或三者全空。 */
+    CONDITION_NOT_MET,
+
+    /** 规则被停用。 */
+    DISABLED,
 }

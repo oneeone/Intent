@@ -88,6 +88,46 @@ class InMemoryNotificationRepositoryTest {
     }
 
     @Test
+    fun `observeRecords orders by decision time descending`() = runTest {
+        val repository = InMemoryNotificationRepository(
+            listOf(
+                record("evt-1", "fake|test|1", 100),
+                record("evt-2", "fake|test|2", 300),
+                record("evt-3", "fake|test|3", 200),
+            ),
+        )
+
+        assertEquals(
+            listOf("evt-2", "evt-3", "evt-1"),
+            repository.observeRecords().first().map { it.envelope.eventId },
+        )
+    }
+
+    @Test
+    fun `save places the newest decision first regardless of insert order`() = runTest {
+        val repository = InMemoryNotificationRepository()
+        repository.save(record("evt-1", "fake|test|1", 300))
+        repository.save(record("evt-2", "fake|test|2", 100))
+
+        assertEquals(
+            listOf("evt-1", "evt-2"),
+            repository.observeRecords().first().map { it.envelope.eventId },
+        )
+    }
+
+    @Test
+    fun `getByEventId returns the latest decision when the event appears twice`() = runTest {
+        val repository = InMemoryNotificationRepository(
+            listOf(
+                record("evt-shared", "fake|test|old", 100),
+                record("evt-shared", "fake|test|new", 300),
+            ),
+        )
+
+        assertEquals("fake|test|new", repository.getByEventId("evt-shared")?.envelope?.notificationKey)
+    }
+
+    @Test
     fun `clear empties the repository`() = runTest {
         val repository = InMemoryNotificationRepository(listOf(record("evt-1", "fake|test|1", 100)))
         repository.clear()

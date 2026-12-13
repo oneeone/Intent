@@ -29,19 +29,29 @@ interface NotificationRepository {
 }
 
 class InMemoryNotificationRepository(initial: List<NotificationRecord> = emptyList()) : NotificationRepository {
-    private val records = MutableStateFlow(initial)
+    private val records = MutableStateFlow(ordered(initial))
     override fun observeRecords(): Flow<List<NotificationRecord>> = records.asStateFlow()
 
     override suspend fun getByEventId(eventId: String): NotificationRecord? =
-        records.value.firstOrNull { it.envelope.eventId == eventId }
+        records.value
+            .filter { it.envelope.eventId == eventId }
+            .maxByOrNull { it.decision.decidedAtEpochMillis }
 
     override suspend fun save(record: NotificationRecord) {
-        records.value = listOf(record) + records.value.filterNot {
-            it.envelope.notificationKey == record.envelope.notificationKey
-        }
+        records.value = ordered(
+            records.value.filterNot { it.envelope.notificationKey == record.envelope.notificationKey } + record,
+        )
     }
 
     override suspend fun clear() {
         records.value = emptyList()
     }
+
+    /**
+     * 与 [NotificationDao.observeAll] 的 `ORDER BY decidedAtEpochMillis DESC` 保持一致。
+     *
+     * [Record.decision] 的时间才是「决策时间」，派发顺序不代表它，所以不能靠插入顺序模拟。
+     */
+    private fun ordered(list: List<NotificationRecord>): List<NotificationRecord> =
+        list.sortedByDescending { it.decision.decidedAtEpochMillis }
 }

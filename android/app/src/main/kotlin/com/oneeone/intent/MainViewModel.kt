@@ -636,18 +636,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun pruneExpiredRecords(days: Int = _retentionDays.value): Int {
         if (days <= 0) return 0
         val cutoff = System.currentTimeMillis() - days * DAY_MILLIS
-        val kept = rawRecords.value.filter { it.envelope.postedAtEpochMillis >= cutoff }
-        val removed = rawRecords.value.size - kept.size
-        val keptDone = completedAt.value.filterValues { it >= cutoff }
-        if (removed <= 0 && keptDone.size == completedAt.value.size) return 0
+        val plan = planRetention(rawRecords.value, completedAt.value, cutoff)
+        if (!plan.changed) return 0
         notificationRepository.clear()
-        kept.forEach { notificationRepository.save(it) }
-        completedAt.value = keptDone
+        plan.keptRecords.forEach { notificationRepository.save(it) }
+        completedAt.value = plan.keptCompleted
         prefs.edit()
-            .putString(storeKey("records"), LocalStore.encodeRecords(kept))
-            .putString(storeKey("completed"), LocalStore.encodeCompleted(keptDone))
+            .putString(storeKey("records"), LocalStore.encodeRecords(plan.keptRecords))
+            .putString(storeKey("completed"), LocalStore.encodeCompleted(plan.keptCompleted))
             .apply()
-        return removed
+        return plan.removedCount
     }
 
     /** 导出用的整包 JSON：规则、判断记录和纠错记录各一段。 */
@@ -729,12 +727,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val previousRuleIds = rules.value.map { it.id }
         // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
         val cleared = prefs.getBoolean(storeKey("cleared", id), false)
-        // 装回来之前先按保留周期过一遍：过期的不进内存，也不留在存储里
+        // 装回来之前先按保留周期过一遍：过期的不进内存，也不留在存储里；
+        // 完成状态跟着保留下来的通知走，没有宿主的一律不带回来。
         val days = _retentionDays.value
         val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
-        val keptRecords = restoredRecords.filter { days <= 0 || it.envelope.postedAtEpochMillis >= cutoff }
-        val storedDone = LocalStore.decodeCompleted(completedJson)
-        val keptDone = storedDone.filterValues { days <= 0 || it >= cutoff }
+        val plan = planRetention(restoredRecords, LocalStore.decodeCompleted(completedJson), cutoff)
+        val keptRecords = plan.keptRecords
+        val keptDone = plan.keptCompleted
         completedAt.value = keptDone
         _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
 
@@ -747,8 +746,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 else -> emptyList()
             }
             toLoad.forEach { notificationRepository.save(it) }
-            // 有过期记录就顺手把存储也改成清理后的样子，别等下次写
-            if (keptRecords.size != restoredRecords.size || keptDone.size != storedDone.size) {
+            // 有过期记录或孤儿完成态就顺手把存储也改成清理后的样子，别等下次写
+            if (plan.changed) {
                 prefs.edit()
                     .putString(storeKey("records", id), LocalStore.encodeRecords(keptRecords))
                     .putString(storeKey("completed", id), LocalStore.encodeCompleted(keptDone))

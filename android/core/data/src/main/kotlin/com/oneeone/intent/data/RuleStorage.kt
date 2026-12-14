@@ -66,13 +66,14 @@ interface RuleDao {
 }
 
 @Database(
-    entities = [RuleEntity::class, NotificationEntity::class],
-    version = 3,
+    entities = [RuleEntity::class, NotificationEntity::class, RuleSnapshotEntity::class],
+    version = 4,
     exportSchema = true,
 )
 abstract class IntentDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
     abstract fun notificationDao(): NotificationDao
+    abstract fun ruleSnapshotDao(): RuleSnapshotDao
 }
 
 interface RuleRepository {

@@ -5,6 +5,7 @@ import com.oneeone.intent.model.NotificationEnvelope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 
 data class NotificationRecord(
     val envelope: NotificationEnvelope,
@@ -24,6 +25,16 @@ interface NotificationRepository {
      */
     suspend fun getByEventId(eventId: String): NotificationRecord?
 
+    /**
+     * 判断某个 [NotificationEnvelope.notificationKey] 是否已经落库。
+     *
+     * 给去重链路用：监听服务重建、进程重启后内存里的近期键已清空，只有查库才知道这条通知
+     * 处理过没有。默认实现扫全量流，语义永远正确；两条正式实现覆盖成按主键的单点查询，
+     * 避免每来一条通知就全表扫一遍。
+     */
+    suspend fun containsNotification(notificationKey: String): Boolean =
+        observeRecords().first().any { it.envelope.notificationKey == notificationKey }
+
     suspend fun save(record: NotificationRecord)
     suspend fun clear()
 }
@@ -36,6 +47,9 @@ class InMemoryNotificationRepository(initial: List<NotificationRecord> = emptyLi
         records.value
             .filter { it.envelope.eventId == eventId }
             .maxByOrNull { it.decision.decidedAtEpochMillis }
+
+    override suspend fun containsNotification(notificationKey: String): Boolean =
+        records.value.any { it.envelope.notificationKey == notificationKey }
 
     override suspend fun save(record: NotificationRecord) {
         records.value = ordered(

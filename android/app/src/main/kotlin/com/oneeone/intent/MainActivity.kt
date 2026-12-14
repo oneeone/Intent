@@ -1,9 +1,14 @@
 package com.oneeone.intent
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -39,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -51,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -81,6 +88,7 @@ import com.oneeone.intent.ui.HelpScreen
 import com.oneeone.intent.ui.HomeScreen
 import com.oneeone.intent.ui.IntentTheme
 import com.oneeone.intent.ui.openNotificationAccessSettings
+import com.oneeone.intent.ui.openNotificationPostingSettings
 import com.oneeone.intent.ui.LoginScreen
 import com.oneeone.intent.ui.PrivacyScreen
 import com.oneeone.intent.ui.PrivacySettingsScreen
@@ -538,12 +546,28 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 )
             }
             composable("health") {
+                var postingPromptShown by rememberSaveable { mutableStateOf(false) }
+                val requestPosting = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                    mainViewModel.refreshHealth()
+                }
                 HealthScreen(
                     healthState = healthState,
                     onToggleProtection = mainViewModel::toggleProtection,
                     onRefresh = mainViewModel::refreshHealth,
                     onBack = { navController.popBackStack() },
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
+                    onOpenPostingSettings = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !postingPromptShown &&
+                            ContextCompat.checkSelfPermission(uiContext, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            postingPromptShown = true
+                            requestPosting.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            openNotificationPostingSettings(uiContext)
+                        }
+                    },
                 )
             }
         }

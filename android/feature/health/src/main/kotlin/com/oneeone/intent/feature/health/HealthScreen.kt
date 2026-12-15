@@ -67,6 +67,7 @@ fun HealthScreen(
     onOpenPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
     onOpenPostingSettings: (() -> Unit)? = null,
+    onReconnect: (() -> Unit)? = null,
 ) {
     // 授权缺失比暂停更靠前：没授权时能力明细里的「通知访问」就是 false，别照 Fake 报 true
     val state = if (!accessGranted) AppRunState.UNCONFIGURED else healthState.appState
@@ -162,10 +163,10 @@ fun HealthScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (state == AppRunState.UNCONFIGURED) {
-                        "还没给通知访问权限，Intent 读不到通知"
-                    } else {
-                        "可用能力 $available / ${capabilities.size}"
+                    when (state) {
+                        AppRunState.UNCONFIGURED -> "未获得通知访问权限。授权后请手动开启保护。"
+                        AppRunState.DANGER_PAUSED -> "监听服务已断开，连接恢复后继续保护。"
+                        else -> "可用能力 $available / ${capabilities.size}"
                     },
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.9f),
@@ -180,6 +181,10 @@ fun HealthScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text("去开权限", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF565F79))
+                    }
+                } else if (!healthState.listenerConnected && onReconnect != null) {
+                    TextButton(onClick = onReconnect) {
+                        Text("尝试重连监听", color = Color.White)
                     }
                 }
             }
@@ -270,6 +275,7 @@ fun HealthScreen(
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = onToggleProtection,
+                enabled = accessGranted,
                 modifier = Modifier.fillMaxWidth().height(46.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (protectionEnabled) Color.White else BrandTeal,

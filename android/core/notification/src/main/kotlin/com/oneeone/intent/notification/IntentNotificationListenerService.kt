@@ -12,9 +12,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
 
 class IntentNotificationListenerService : NotificationListenerService() {
     private val mapper = NotificationMapper()
+    private val access by lazy { NotificationAccessController(this) }
+    private val protection by lazy { NotificationProtectionPreference(this) }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        if (sbn.packageName == packageName || !protection.enabled || !access.currentStatus().ready) return
         NotificationEventBus.publish(mapper.map(sbn))
     }
 
@@ -23,12 +25,17 @@ class IntentNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        NotificationEventBus.setConnected(false)
+        markDisconnected()
     }
 
     override fun onDestroy() {
-        NotificationEventBus.setConnected(false)
+        markDisconnected()
         super.onDestroy()
+    }
+
+    private fun markDisconnected() {
+        NotificationEventBus.setConnected(false)
+        if (!access.isAccessGranted()) protection.setEnabled(false)
     }
 }
 
@@ -48,6 +55,13 @@ object NotificationEventBus {
 
     fun setConnected(connected: Boolean) {
         mutableConnectionState.value = connected
+        if (!connected) discardPending()
+    }
+
+    fun discardPending() {
+        while (eventChannel.tryReceive().isSuccess) {
+            // Discard events buffered before a pause or disconnect.
+        }
     }
 
     private const val EVENT_BUFFER_CAPACITY = 64

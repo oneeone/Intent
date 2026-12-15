@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,7 @@ import com.oneeone.intent.system.AndroidProxyAlertPublisher
 import com.oneeone.intent.system.DecisionExecutionResult
 import com.oneeone.intent.system.DecisionExecutionStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -91,6 +93,59 @@ class NotificationClosureTest {
         } finally {
             notifications.cancelAll()
             shell("cmd notification disallow_listener $listener")
+        }
+    }
+
+    @Test
+    fun revokeAndGrantAgainKeepsProtectionPausedUntilUserEnables() {
+        assertTrue(prefs.edit().clear()
+            .putBoolean("onboarded", true)
+            .putBoolean("protection", true)
+            .putBoolean("store_guest_cleared", true)
+            .commit())
+        shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        shell("cmd notification allow_listener $listener")
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                val nonce = UUID.randomUUID().toString().take(8)
+                val before = "W2D5-$nonce-otp-before"
+                post(before, "otp test message")
+                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(before) }
+
+                shell("cmd notification disallow_listener $listener")
+                waitForLabel("未授权")
+                assertFalse(prefs.getBoolean("protection", true))
+                val revoked = "W2D5-$nonce-otp-revoked"
+                post(revoked, "otp test message")
+
+                shell("cmd notification allow_listener $listener")
+                compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("已暂停")
+                assertFalse(prefs.getBoolean("protection", true))
+                val paused = "W2D5-$nonce-otp-paused"
+                post(paused, "otp test message")
+                compose.waitForIdle()
+
+                compose.onNodeWithText("开启保护").performClick()
+                val recovered = "W2D5-$nonce-otp-recovered"
+                post(recovered, "otp test message")
+                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(recovered) }
+                assertEquals(DecisionExecutionStatus.PUBLISHED, storedExecution(recovered).second.status)
+                val storedTitles = LocalStore.decodeRecords(prefs.getString("store_guest_records", "[]") ?: "[]")
+                    .map { it.envelope.title }
+                assertFalse(revoked in storedTitles)
+                assertFalse(paused in storedTitles)
+            }
+        } finally {
+            notifications.cancelAll()
+            shell("cmd notification disallow_listener $listener")
+        }
+    }
+
+    private fun waitForLabel(text: String) {
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

@@ -10,6 +10,12 @@ import com.oneeone.intent.model.RuleDraft
 interface CloudGateway {
     suspend fun compileRule(text: String, locale: String = "zh-CN"): CloudResult<RuleDraft>
     suspend fun classify(envelope: NotificationEnvelope): CloudResult<CloudClassification>
+
+    /** 请求下发一条登录验证码。服务端负责生成、限频和过期，客户端只负责发起。 */
+    suspend fun requestLoginCode(phoneNumber: String): CloudResult<Unit>
+
+    /** 用手机号与验证码换登录态。成功时返回该手机号。 */
+    suspend fun loginWithCode(phoneNumber: String, code: String): CloudResult<String>
 }
 
 data class CloudClassification(
@@ -67,5 +73,28 @@ class MockCloudGateway : CloudGateway {
             )
         }
         return CloudResult.Success(classification, "mock-classify")
+    }
+
+    override suspend fun requestLoginCode(phoneNumber: String): CloudResult<Unit> {
+        if (!phoneNumber.matches(Regex("^1\\d{10}$"))) {
+            return CloudResult.Failure("PHONE_INVALID", recoverable = false)
+        }
+        // 真实通道由服务端 SmsSender 决定（控制台 / 邮件 / 云短信）；演示实现固定下发演示码。
+        return CloudResult.Success(Unit, "mock-code")
+    }
+
+    override suspend fun loginWithCode(phoneNumber: String, code: String): CloudResult<String> {
+        if (!phoneNumber.matches(Regex("^1\\d{10}$"))) {
+            return CloudResult.Failure("PHONE_INVALID", recoverable = false)
+        }
+        if (code != DEV_LOGIN_CODE) {
+            return CloudResult.Failure("CODE_INVALID", recoverable = false)
+        }
+        return CloudResult.Success(phoneNumber, "mock-login")
+    }
+
+    companion object {
+        /** 演示环境唯一有效的验证码，与服务端 ConsoleSmsSender 打日志的内容保持一致。 */
+        const val DEV_LOGIN_CODE = "123456"
     }
 }

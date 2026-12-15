@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SettingsScreen(
     nickname: String?,
+    phone: String?,
     cacheSizeMb: Float,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
@@ -44,7 +45,8 @@ fun SettingsScreen(
                     Text("账号管理", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     Spacer(Modifier.height(8.dp))
                     InfoRow("当前账号", nickname ?: "未登录")
-                    if (nickname != null) {
+                    // 「有没有登录」按手机号判断：游客改过名字也不算登录，别冒出点了没反应的退出登录
+                    if (phone != null) {
                         MenuDivider()
                         MenuRow(title = "退出登录", icon = Icons.AutoMirrored.Filled.ExitToApp, onClick = onLogout)
                     }

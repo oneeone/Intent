@@ -13,6 +13,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionSource
+import com.oneeone.intent.model.NotificationCategory
+import com.oneeone.intent.model.Rule as NotificationRule
 import com.oneeone.intent.notification.NotificationEventBus
 import com.oneeone.intent.system.AndroidProxyAlertPublisher
 import com.oneeone.intent.system.DecisionExecutionResult
@@ -37,10 +39,19 @@ class NotificationClosureTest {
 
     @Test
     fun threeRoundsPostDecideExecutePersistAndShow() {
+        val promotionRule = NotificationRule(
+            id = "w2d4-promotion",
+            name = "W2D4 promotion",
+            categories = setOf(NotificationCategory.PROMOTION),
+            keywords = setOf("promotion"),
+            action = DecisionAction.ARCHIVE,
+            priority = 40,
+        )
         assertTrue(prefs.edit().clear()
             .putBoolean("onboarded", true)
             .putBoolean("protection", true)
             .putBoolean("store_guest_cleared", true)
+            .putString("store_guest_rules", LocalStore.encodeRules(listOf(promotionRule)))
             .commit())
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         shell("cmd notification allow_listener $listener")
@@ -63,6 +74,7 @@ class NotificationClosureTest {
                     assertEquals(DecisionSource.SAFETY_POLICY, otpExecution.source)
                     assertEquals(DecisionExecutionStatus.PUBLISHED, otpExecution.status)
                     assertEquals(DecisionAction.ARCHIVE, promoExecution.action)
+                    assertEquals(DecisionSource.LOCAL_RULE, promoExecution.source)
                     assertEquals(DecisionExecutionStatus.SKIPPED, promoExecution.status)
                     assertTrue(notifications.activeNotifications.any {
                         it.tag == otpId && it.notification.channelId == AndroidProxyAlertPublisher.CHANNEL_ID

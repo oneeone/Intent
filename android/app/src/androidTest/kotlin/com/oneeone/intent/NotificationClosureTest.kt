@@ -100,7 +100,6 @@ class NotificationClosureTest {
     fun revokeAndGrantAgainKeepsProtectionPausedUntilUserEnables() {
         assertTrue(prefs.edit().clear()
             .putBoolean("onboarded", true)
-            .putBoolean("protection", true)
             .putBoolean("store_guest_cleared", true)
             .commit())
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
@@ -108,6 +107,8 @@ class NotificationClosureTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("已暂停")
+                enableProtection()
                 val nonce = UUID.randomUUID().toString().take(8)
                 val before = "W2D5-$nonce-otp-before"
                 post(before, "otp test message")
@@ -127,7 +128,7 @@ class NotificationClosureTest {
                 post(paused, "otp test message")
                 compose.waitForIdle()
 
-                compose.onNodeWithText("开启保护").performClick()
+                enableProtection()
                 val recovered = "W2D5-$nonce-otp-recovered"
                 post(recovered, "otp test message")
                 compose.waitUntil(timeoutMillis = 15_000) { completedExecution(recovered) }
@@ -141,6 +142,12 @@ class NotificationClosureTest {
             notifications.cancelAll()
             shell("cmd notification disallow_listener $listener")
         }
+    }
+
+    private fun enableProtection() {
+        compose.onNodeWithText("开启保护").performClick()
+        waitForLabel("降级运行")
+        assertTrue(prefs.getBoolean("protection", false))
     }
 
     private fun waitForLabel(text: String) {

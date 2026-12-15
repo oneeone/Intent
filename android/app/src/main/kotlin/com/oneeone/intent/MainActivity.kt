@@ -470,12 +470,30 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 )
             }
             composable("login") {
+                val codeRequest by mainViewModel.codeRequest.collectAsState()
+                val loginError by mainViewModel.loginError.collectAsState()
+                // 只有云端校验通过、身份真的换成这个号码了，才退回上一页
+                var submittedPhone by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(phone, submittedPhone) {
+                    val target = submittedPhone
+                    if (target != null && phone == target) {
+                        submittedPhone = null
+                        navController.popBackStack()
+                    }
+                }
                 LoginScreen(
-                    onSubmit = { phoneNumber ->
-                        mainViewModel.loginWithPhone(phoneNumber)
+                    codeRequest = codeRequest,
+                    loginError = loginError,
+                    onRequestCode = mainViewModel::requestLoginCode,
+                    onClearError = mainViewModel::clearLoginError,
+                    onSubmit = { phoneNumber, code ->
+                        submittedPhone = phoneNumber
+                        mainViewModel.submitLoginCode(phoneNumber, code)
+                    },
+                    onBack = {
+                        mainViewModel.clearLoginFeedback()
                         navController.popBackStack()
                     },
-                    onBack = { navController.popBackStack() },
                     onOpenPrivacy = { navController.navigate("profile/privacy") },
                 )
             }
@@ -508,9 +526,14 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             composable("profile/settings") {
                 SettingsScreen(
                     nickname = nickname,
+                    phone = phone,
                     cacheSizeMb = cacheSizeMb,
                     onClearCache = mainViewModel::clearCache,
-                    onLogout = mainViewModel::logout,
+                    // 退出后回「我的」：留在设置页会看着没反应
+                    onLogout = {
+                        mainViewModel.logout()
+                        navController.popBackStack()
+                    },
                     onOpenPrivacy = { navController.navigate("profile/privacy") },
                     onOpenPrivacySettings = { navController.navigate("profile/privacy/settings") },
                     onOpenHealth = { navController.navigate("health") },

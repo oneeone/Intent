@@ -72,6 +72,7 @@ data class ProxyAlertRequest(
     val notificationId: Int,
     val title: String,
     val content: String,
+    val notificationTag: String? = null,
 ) {
     internal fun validationFailure(): CapabilityResult.Failure? = when {
         title.isBlank() -> CapabilityResult.Failure("代理提醒标题不能为空", recoverable = true)

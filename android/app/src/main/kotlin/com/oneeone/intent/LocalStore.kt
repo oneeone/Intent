@@ -14,6 +14,8 @@ import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleExceptions
 import com.oneeone.intent.model.SensitiveSignal
 import com.oneeone.intent.model.TimeWindow
+import com.oneeone.intent.system.DecisionExecutionResult
+import com.oneeone.intent.system.DecisionExecutionStatus
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,7 +30,10 @@ object LocalStore {
 
     // region 通知记录
 
-    fun encodeRecords(records: List<NotificationRecord>): String {
+    fun encodeRecords(
+        records: List<NotificationRecord>,
+        executions: Map<String, DecisionExecutionResult> = emptyMap(),
+    ): String {
         val array = JSONArray()
         records.forEach { record ->
             val envelope = record.envelope
@@ -53,6 +58,13 @@ object LocalStore {
                     put("ruleId", decision.matchedRuleId ?: "")
                     put("decidedAt", decision.decidedAtEpochMillis)
                     put("latency", decision.latencyMillis)
+                    executions[envelope.eventId]?.let { execution ->
+                        put("execution", JSONObject().apply {
+                            put("status", execution.status.name)
+                            put("finishedAt", execution.finishedAtEpochMillis)
+                            execution.reason?.let { put("reason", it) }
+                        })
+                    }
                 },
             )
         }
@@ -63,6 +75,28 @@ object LocalStore {
         val array = JSONArray(raw)
         (0 until array.length()).mapNotNull { index -> decodeRecord(array.optJSONObject(index)) }
     }.getOrDefault(emptyList())
+
+    fun decodeDecisionExecutions(raw: String): Map<String, DecisionExecutionResult> = runCatching {
+        val array = JSONArray(raw)
+        buildMap {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val execution = item.optJSONObject("execution") ?: continue
+                val eventId = item.optString("eventId").takeIf { it.isNotBlank() } ?: continue
+                val action = enumOf<DecisionAction>(item.optString("action")) ?: continue
+                val source = enumOf<DecisionSource>(item.optString("source")) ?: continue
+                val status = enumOf<DecisionExecutionStatus>(execution.optString("status")) ?: continue
+                put(eventId, DecisionExecutionResult(
+                    eventId = eventId,
+                    action = action,
+                    source = source,
+                    status = status,
+                    finishedAtEpochMillis = execution.optLong("finishedAt"),
+                    reason = execution.optString("reason").ifBlank { null },
+                ))
+            }
+        }
+    }.getOrDefault(emptyMap())
 
     private fun decodeRecord(item: JSONObject?): NotificationRecord? {
         if (item == null) return null

@@ -83,6 +83,7 @@ fun InboxDetailScreen(
     onCorrect: (DecisionAction, CorrectionReason, String?) -> Unit = { _, _, _ -> },
     onOpenRuleEdit: (String) -> Unit = {},
     onCreateRule: (String) -> Unit = {},
+    proxyAlertStatus: String? = null,
 ) {
     var correctedNow by remember(corrected) { mutableStateOf(corrected) }
     // 刚提交的纠正动作，用来生成规则建议（页面重进后就靠 corrected 标记）
@@ -244,6 +245,10 @@ fun InboxDetailScreen(
                         fontSize = 12.sp,
                         color = TextSecondary,
                     )
+                    if (proxyAlertStatus != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("代理提醒：$proxyAlertStatus", fontSize = 12.sp, color = TextPrimary)
+                    }
                 }
             }
 
@@ -564,11 +569,11 @@ private fun setSystemAlarm(context: Context, hour: Int, minute: Int, message: St
 }
 
 private fun conclusionText(action: DecisionAction): String = when (action) {
-    DecisionAction.PROTECT -> "重要通知，已原样提醒你"
-    DecisionAction.ALERT -> "值得一看，已提醒你"
-    DecisionAction.SILENCE -> "不重要，已静默，没打扰你"
+    DecisionAction.PROTECT -> "判定为重要通知"
+    DecisionAction.ALERT -> "判定为值得提醒"
+    DecisionAction.SILENCE -> "判定为静默"
     DecisionAction.ARCHIVE -> "已收进收纳箱，随时能翻到"
-    DecisionAction.DEFER -> "先攒着，稍后一起给你"
+    DecisionAction.DEFER -> "判定为暂缓"
 }
 
 private fun fullTime(epochMillis: Long): String =

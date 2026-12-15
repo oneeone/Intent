@@ -31,6 +31,7 @@ class AndroidSystemCapabilityProbe(context: Context) : SystemCapabilityProbe {
     override fun snapshot(protectionEnabled: Boolean): SystemCapabilitySnapshot {
         val listenerStatus = accessController.currentStatus()
         val postingGranted = canPostNotifications(appContext)
+        val channelBlocked = notificationManager.isProxyAlertChannelBlocked()
         val policyGranted = notificationManager.isNotificationPolicyAccessGranted
         val limitations = buildList {
             add("AOSP 不支持通知到达前静音；当前只能在通知监听回调后处理")
@@ -40,6 +41,7 @@ class AndroidSystemCapabilityProbe(context: Context) : SystemCapabilityProbe {
             }
             if (!policyGranted) add("未授予勿扰策略权限，无法调整系统勿扰策略")
             if (!postingGranted) add("通知发送权限不可用，代理提醒无法发布")
+            if (postingGranted && channelBlocked) add("代理提醒通道已关闭")
         }
 
         return SystemCapabilitySnapshot(
@@ -49,7 +51,7 @@ class AndroidSystemCapabilityProbe(context: Context) : SystemCapabilityProbe {
             notificationPostingGranted = postingGranted,
             listenerConnected = listenerStatus.listenerConnected,
             preSilenceAvailable = false,
-            proxyAlertAvailable = postingGranted,
+            proxyAlertAvailable = postingGranted && !channelBlocked,
             verificationLevel = VerificationLevel.DEVICE_REQUIRED,
             limitations = limitations,
         )
@@ -111,8 +113,11 @@ class AndroidPlatformCapability(
 
     override suspend fun publishProxyAlert(request: ProxyAlertRequest): CapabilityResult {
         refreshHealth()
-        if (!healthState.value.proxyAlertAvailable) {
+        if (!healthState.value.notificationPostingGranted) {
             return CapabilityResult.Failure("通知发送权限不可用", recoverable = true)
+        }
+        if (!healthState.value.proxyAlertAvailable) {
+            return CapabilityResult.Unsupported("代理提醒通道已关闭")
         }
         request.validationFailure()?.let { return it }
         return proxyAlertPublisher.publish(request)
@@ -133,6 +138,9 @@ class AndroidProxyAlertPublisher(context: Context) : ProxyAlertPublisher {
 
         return runCatching {
             ensureChannel()
+            if (notificationManager.isProxyAlertChannelBlocked()) {
+                return CapabilityResult.Failure("代理提醒通道已关闭", recoverable = true)
+            }
             val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(request.title)
@@ -140,13 +148,14 @@ class AndroidProxyAlertPublisher(context: Context) : ProxyAlertPublisher {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(request.content))
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
+                .setTimeoutAfter(PROXY_ALERT_LIFETIME_MS)
                 .build()
-            NotificationManagerCompat.from(appContext).notify(request.notificationId, notification)
+            NotificationManagerCompat.from(appContext).notify(request.notificationTag, request.notificationId, notification)
         }.fold(
             onSuccess = { CapabilityResult.Success },
-            onFailure = { error ->
+            onFailure = {
                 CapabilityResult.Failure(
-                    reason = error.message ?: "代理提醒发布失败",
+                    reason = "代理提醒发布失败",
                     recoverable = true,
                 )
             },
@@ -166,8 +175,12 @@ class AndroidProxyAlertPublisher(context: Context) : ProxyAlertPublisher {
 
     companion object {
         const val CHANNEL_ID = "intent_proxy_alerts"
+        private const val PROXY_ALERT_LIFETIME_MS = 60_000L
     }
 }
+
+private fun NotificationManager.isProxyAlertChannelBlocked(): Boolean =
+    getNotificationChannel(AndroidProxyAlertPublisher.CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
 
 internal fun canPostNotifications(context: Context): Boolean {
     val runtimePermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||

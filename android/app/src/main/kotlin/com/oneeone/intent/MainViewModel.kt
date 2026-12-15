@@ -33,15 +33,20 @@ import com.oneeone.intent.processing.NotificationIngressProcessor
 import com.oneeone.intent.safety.RiskGuard
 import com.oneeone.intent.system.AndroidPlatformCapability
 import com.oneeone.intent.system.CapabilityResult
+import com.oneeone.intent.system.DecisionActionExecutor
+import com.oneeone.intent.system.DecisionExecutionResult
 import com.oneeone.intent.ui.DefaultAccentHistory
 import com.oneeone.intent.ui.UiPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -65,6 +70,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         initialProtectionEnabled = prefs.getBoolean("protection", true),
     )
     private val localDecisionService = LocalDecisionService()
+    private val decisionActionExecutor = DecisionActionExecutor(platformCapability)
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
 
@@ -111,6 +117,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _message = MutableStateFlow<String?>(null)
     val message = _message.asStateFlow()
+
+    private val _decisionExecutions = MutableStateFlow<Map<String, DecisionExecutionResult>>(emptyMap())
+    val decisionExecutions = _decisionExecutions.asStateFlow()
 
     /** 登录态：null 表示未登录。仅本地演示，不接入真实账号体系。 */
     private val _nickname = MutableStateFlow(prefs.getString("nickname", null))
@@ -179,34 +188,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         bootstrapped = true
         val savedIdentity = prefs.getString("identity", null) ?: "guest"
         val savedPhone = prefs.getString("phone", null)
-        if (savedIdentity == "guest") {
+        val restoringIdentity = if (savedIdentity == "guest") {
             _phone.value = null
             restoreGuestProfile()
             // 未登录身份也要把上次的记录和规则装回来，否则冷启动会退回样例数据
             loadIdentity("guest")
         } else {
             _phone.value = savedPhone ?: savedIdentity
-            loadIdentity(savedIdentity)
+            val restore = loadIdentity(savedIdentity)
             restoreProfile(savedIdentity)
             prefs.edit().putString("phone", _phone.value ?: savedIdentity).apply()
+            restore
+        }
+        viewModelScope.launch {
+            // Restore stored notification keys before consuming queued system callbacks.
+            restoringIdentity.join()
+            NotificationEventBus.events.collect { envelope ->
+                val owner = identity
+                try {
+                    val result = notificationIngressProcessor.process(envelope)
+                    if (result !is IngressProcessingResult.Processed || owner != identity) return@collect
+                    persistIncomingRecords()
+                    val execution = decisionActionExecutor.execute(result.record.decision)
+                    val recordStillExists = notificationRepository.getByEventId(execution.eventId) != null
+                    if (owner == identity && recordStillExists) {
+                        _decisionExecutions.value += (execution.eventId to execution)
+                        persistIncomingRecords()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _message.value = error.message?.let { "通知处理失败：$it" } ?: "通知处理失败，请稍后重试"
+                }
+            }
         }
     }
 
     init {
-        // 真实监听通知进入与 Fake 相同的本地决策、安全保护和仓储链路。
-        viewModelScope.launch {
-            NotificationEventBus.events.collect { envelope ->
-                runCatching { notificationIngressProcessor.process(envelope) }
-                    .onSuccess { result ->
-                        if (result is IngressProcessingResult.Processed) {
-                            persistIncomingRecord(result.record)
-                        }
-                    }
-                    .onFailure { error ->
-                        _message.value = error.message?.let { "通知处理失败：$it" } ?: "通知处理失败，请稍后重试"
-                    }
-            }
-        }
         // 监听服务连接/断开时立即重算健康状态，避免健康页显示过期结果。
         viewModelScope.launch {
             NotificationEventBus.connectionState.collect { platformCapability.refreshHealth() }
@@ -639,6 +657,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearRecords() {
         viewModelScope.launch {
             notificationRepository.clear()
+            _decisionExecutions.value = emptyMap()
             completedAt.value = emptyMap()
             prefs.edit()
                 .putString(storeKey("records"), LocalStore.encodeRecords(emptyList()))
@@ -680,6 +699,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearLocalData() {
         viewModelScope.launch {
             notificationRepository.clear()
+            _decisionExecutions.value = emptyMap()
             completedAt.value = emptyMap()
             _corrections.value = emptyList()
             prefs.edit()
@@ -722,26 +742,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 把当前身份下的记录、规则、完成状态写进它自己的存储格。 */
     private fun persistIdentity() {
         prefs.edit()
-            .putString(storeKey("records"), LocalStore.encodeRecords(rawRecords.value))
+            .putString(storeKey("records"), LocalStore.encodeRecords(rawRecords.value, decisionExecutions.value))
             .putString(storeKey("rules"), LocalStore.encodeRules(rules.value))
             .putString(storeKey("completed"), LocalStore.encodeCompleted(completedAt.value))
             .putString(storeKey("corrections"), LocalStore.encodeCorrections(_corrections.value))
             .apply()
     }
 
-    /** 仓储状态流更新存在调度间隙，直接用本次记录合并持久化，避免真实通知冷启动后丢失。 */
-    private fun persistIncomingRecord(record: NotificationRecord) {
-        val latest = listOf(record) + rawRecords.value.filterNot {
-            it.envelope.notificationKey == record.envelope.notificationKey
-        }
+    /** 直接读取仓储快照，避免界面状态流尚未收到刚保存的记录。 */
+    private suspend fun persistIncomingRecords() {
+        val latest = notificationRepository.observeRecords().first()
         prefs.edit()
-            .putString(storeKey("records"), LocalStore.encodeRecords(latest))
+            .putString(storeKey("records"), LocalStore.encodeRecords(latest, decisionExecutions.value))
             .putBoolean(storeKey("cleared"), false)
             .apply()
     }
 
     /** 切换到某个身份：把它的记录和规则装进内存，别的账号看不到。 */
-    private fun loadIdentity(id: String) {
+    private fun loadIdentity(id: String): Job {
         val recordsJson = prefs.getString(storeKey("records", id), null)
         val rulesJson = prefs.getString(storeKey("rules", id), null)
         val completedJson = prefs.getString(storeKey("completed", id), null)
@@ -750,6 +768,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("identity", id).apply()
 
         val restoredRecords = recordsJson?.let(LocalStore::decodeRecords).orEmpty()
+        _decisionExecutions.value = recordsJson?.let(LocalStore::decodeDecisionExecutions).orEmpty()
         val restoredRules = rulesJson?.let(LocalStore::decodeRules).orEmpty()
         val previousRuleIds = rules.value.map { it.id }
         // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
@@ -757,7 +776,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         completedAt.value = LocalStore.decodeCompleted(completedJson)
         _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
 
-        viewModelScope.launch {
+        return viewModelScope.launch {
             notificationRepository.clear()
             restoredRecords.ifEmpty { if (cleared) emptyList() else buildInitialRecords() }
                 .forEach { notificationRepository.save(it) }

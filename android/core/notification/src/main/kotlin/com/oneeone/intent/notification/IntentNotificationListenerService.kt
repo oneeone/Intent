@@ -14,6 +14,7 @@ class IntentNotificationListenerService : NotificationListenerService() {
     private val mapper = NotificationMapper()
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) return
         NotificationEventBus.publish(mapper.map(sbn))
     }
 

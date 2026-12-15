@@ -16,7 +16,10 @@ class IntentNotificationListenerService : NotificationListenerService() {
     private val protection by lazy { NotificationProtectionPreference(this) }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName || !protection.enabled || !access.currentStatus().ready) return
+        if (sbn.packageName == packageName ||
+            !protection.accepts(sbn.postTime) ||
+            !access.currentStatus().ready
+        ) return
         NotificationEventBus.publish(mapper.map(sbn))
     }
 

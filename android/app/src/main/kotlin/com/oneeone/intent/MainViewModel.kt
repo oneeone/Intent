@@ -29,6 +29,7 @@ import com.oneeone.intent.notification.NotificationAccessController
 import com.oneeone.intent.notification.FakeNotificationScenario
 import com.oneeone.intent.notification.FakeNotificationSource
 import com.oneeone.intent.notification.NotificationEventBus
+import com.oneeone.intent.notification.NotificationProtectionPreference
 import com.oneeone.intent.processing.IngressProcessingResult
 import com.oneeone.intent.processing.NotificationIngressProcessor
 import com.oneeone.intent.safety.RiskGuard
@@ -68,6 +69,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val platformCapability = AndroidPlatformCapability(app)
     private val notificationAccess = NotificationAccessController(app)
+    private val notificationProtection = NotificationProtectionPreference(app)
     private val localDecisionService = LocalDecisionService()
     private val decisionActionExecutor = DecisionActionExecutor(platformCapability)
     private val riskGuard = RiskGuard()
@@ -206,7 +208,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshNotificationHealth()
                 val health = platformCapability.healthState.value
                 if (!platformCapability.protectionEnabled.value ||
-                    !health.notificationAccessGranted || !health.listenerConnected
+                    !health.notificationAccessGranted || !health.listenerConnected ||
+                    !notificationProtection.accepts(envelope.postedAtEpochMillis)
                 ) return@collect
 
                 val owner = identity

@@ -8,7 +8,14 @@ class NotificationProtectionPreference(context: Context) {
 
     val enabled: Boolean get() = prefs.getBoolean("protection", false)
 
+    fun accepts(postedAtEpochMillis: Long): Boolean =
+        enabled && postedAtEpochMillis >= prefs.getLong("protection_enabled_since", 0L)
+
     fun setEnabled(enabled: Boolean) {
-        if (this.enabled != enabled) prefs.edit().putBoolean("protection", enabled).apply()
+        if (this.enabled == enabled) return
+        prefs.edit().putBoolean("protection", enabled).apply {
+            if (enabled) putLong("protection_enabled_since", System.currentTimeMillis())
+            else remove("protection_enabled_since")
+        }.apply()
     }
 }

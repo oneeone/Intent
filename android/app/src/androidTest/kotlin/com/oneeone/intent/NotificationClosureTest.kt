@@ -135,8 +135,8 @@ class NotificationClosureTest {
                 assertEquals(DecisionExecutionStatus.PUBLISHED, storedExecution(recovered).second.status)
                 val storedTitles = LocalStore.decodeRecords(prefs.getString("store_guest_records", "[]") ?: "[]")
                     .map { it.envelope.title }
-                assertFalse(revoked in storedTitles)
-                assertFalse(paused in storedTitles)
+                assertFalse("A notification posted without access was stored", revoked in storedTitles)
+                assertFalse("A notification posted during the pause was stored", paused in storedTitles)
             }
         } finally {
             notifications.cancelAll()

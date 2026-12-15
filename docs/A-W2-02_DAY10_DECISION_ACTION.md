@@ -13,4 +13,17 @@
 
 - B 继续提供 `LocalDecisionService.decide` 的最终 `DecisionResult`。执行层继承 `action` 和 `source`，按 `eventId` 关联执行记录。
 - C 可从 `MainViewModel.decisionExecutions` 用 `record.envelope.eventId` 查询 `DecisionExecutionResult`。状态为 `PUBLISHED`（提交给系统）、`SKIPPED`（跳过）、`UNSUPPORTED`（能力不可用）或 `FAILED`（发布失败）。`reason` 可用于展示原因。旧记录或手动添加的记录可能没有执行结果。
-- 详情页展示和团队模拟器联调使用以上记录核对。权限撤销与恢复的完整验收属于 A-W2-03。
+- 详情页按事件 ID 查询并展示代理提醒执行结果。在 `PUBLISHED` 状态下，页面显示「已提交系统」。权限撤销与恢复的完整验收属于 A-W2-03。
+
+## 第四天联调验证
+
+`NotificationClosureTest` 在专用模拟器上连续执行三轮。每轮从 Android shell 发布一条合成验证码和一条合成促销通知，经过系统监听、统一裁决、动作执行和本地保存。测试核对验证码记录的安全层来源、代理卡片和详情展示，并核对促销记录为收纳且跳过代理提醒。
+
+GitHub Android CI 的 `notification-emulator` 作业运行该测试并上传报告。在本地专用 API 34 模拟器可运行：
+
+```powershell
+cd android
+.\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.oneeone.intent.NotificationClosureTest"
+```
+
+测试会重置专用模拟器上的 Intent 演示数据。运行前请使用独立模拟器。

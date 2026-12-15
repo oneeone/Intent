@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -207,11 +208,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val result = notificationIngressProcessor.process(envelope)
                     if (result !is IngressProcessingResult.Processed || owner != identity) return@collect
-                    persistIncomingRecord(result.record)
+                    persistIncomingRecords()
                     val execution = decisionActionExecutor.execute(result.record.decision)
-                    if (owner == identity && rawRecords.value.any { it.envelope.eventId == execution.eventId }) {
+                    val recordStillExists = notificationRepository.getByEventId(execution.eventId) != null
+                    if (owner == identity && recordStillExists) {
                         _decisionExecutions.value += (execution.eventId to execution)
-                        persistIncomingRecord(result.record)
+                        persistIncomingRecords()
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -747,11 +749,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .apply()
     }
 
-    /** 仓储状态流更新存在调度间隙，直接用本次记录合并持久化，避免真实通知冷启动后丢失。 */
-    private fun persistIncomingRecord(record: NotificationRecord) {
-        val latest = listOf(record) + rawRecords.value.filterNot {
-            it.envelope.notificationKey == record.envelope.notificationKey
-        }
+    /** 直接读取仓储快照，避免界面状态流尚未收到刚保存的记录。 */
+    private suspend fun persistIncomingRecords() {
+        val latest = notificationRepository.observeRecords().first()
         prefs.edit()
             .putString(storeKey("records"), LocalStore.encodeRecords(latest, decisionExecutions.value))
             .putBoolean(storeKey("cleared"), false)

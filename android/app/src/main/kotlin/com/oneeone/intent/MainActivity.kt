@@ -2,6 +2,7 @@ package com.oneeone.intent
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -79,6 +80,7 @@ import com.oneeone.intent.feature.rules.RuleEditScreen
 import com.oneeone.intent.feature.rules.RulesScreen
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.Rule
+import com.oneeone.intent.system.DecisionExecutionStatus
 import com.oneeone.intent.ui.AssistantScreen
 import com.oneeone.intent.ui.CorrectionScreen
 import com.oneeone.intent.ui.CustomScreen
@@ -325,7 +327,9 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     onOpenRules = { navController.navigate("rules") },
                onOpenInbox = { navController.navigate("inbox") },
                     onOpenCompleted = { navController.navigate("profile/completed") },
-                    onOpenRecord = { index -> navController.navigate("inbox/detail/$index") },
+                    onOpenRecord = { index ->
+                        records.getOrNull(index)?.let { navController.navigate("inbox/detail/${Uri.encode(it.envelope.eventId)}") }
+                    },
                     onAnchor = { name, rect -> anchors[name] = rect },
                 )
             }
@@ -408,7 +412,9 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             composable("inbox") {
                 InboxScreen(
                     records = records,
-                    onOpenDetail = { index -> navController.navigate("inbox/detail/$index") },
+                    onOpenDetail = { index ->
+                        records.getOrNull(index)?.let { navController.navigate("inbox/detail/${Uri.encode(it.envelope.eventId)}") }
+                    },
                     onComplete = mainViewModel::completeRecord,
                     onAdd = { title, content, action, category, custom ->
                         mainViewModel.addManualRecord(title, content, action, category, custom)
@@ -419,13 +425,24 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 )
             }
             composable(
-                route = "inbox/detail/{index}",
-                arguments = listOf(navArgument("index") { type = NavType.IntType }),
+                route = "inbox/detail/{eventId}",
+                arguments = listOf(navArgument("eventId") { type = NavType.StringType }),
             ) { entry ->
-                val index = entry.arguments?.getInt("index") ?: -1
-                val record = records.getOrNull(index)
+                val eventId = entry.arguments?.getString("eventId")
+                val record = records.firstOrNull { it.envelope.eventId == eventId }
+                val executions by mainViewModel.decisionExecutions.collectAsStateWithLifecycle()
+                val execution = eventId?.let(executions::get)
                 InboxDetailScreen(
                     record = record,
+                    proxyAlertStatus = execution?.let {
+                        val status = when (it.status) {
+                            DecisionExecutionStatus.PUBLISHED -> "已提交系统"
+                            DecisionExecutionStatus.SKIPPED -> "未发送"
+                            DecisionExecutionStatus.UNSUPPORTED -> "不可用"
+                            DecisionExecutionStatus.FAILED -> "发送失败"
+                        }
+                        if (it.reason.isNullOrBlank()) status else "$status · ${it.reason}"
+                    },
                     onBack = { navController.popBackStack() },
                     ruleName = record?.decision?.matchedRuleId?.let { id ->
                         rules.firstOrNull { it.id == id }?.name

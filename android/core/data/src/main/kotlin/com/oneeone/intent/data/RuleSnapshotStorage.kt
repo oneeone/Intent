@@ -62,6 +62,16 @@ interface RuleSnapshotDao {
     @Query("SELECT * FROM rule_snapshots WHERE ruleId = :ruleId AND version = :version LIMIT 1")
     suspend fun find(ruleId: String, version: Int): RuleSnapshotEntity?
 
+    /**
+     * 该规则在给定时刻（含）之前最近保存的一条快照。
+     * 主序是保存时刻倒序，同一毫秒内再按版本号倒序，与 [RuleSnapshotHistory.latestBefore] 对齐。
+     */
+    @Query(
+        "SELECT * FROM rule_snapshots WHERE ruleId = :ruleId AND savedAtEpochMillis <= :beforeEpochMillis " +
+            "ORDER BY savedAtEpochMillis DESC, version DESC LIMIT 1",
+    )
+    suspend fun latestBefore(ruleId: String, beforeEpochMillis: Long): RuleSnapshotEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(snapshot: RuleSnapshotEntity)
 
@@ -79,6 +89,7 @@ interface RuleSnapshotRepository {
     fun observeHistory(ruleId: String): Flow<List<RuleSnapshot>>
     suspend fun getSnapshot(ruleId: String, version: Int): RuleSnapshot?
     suspend fun latestSnapshot(ruleId: String): RuleSnapshot?
+    suspend fun latestSnapshotBefore(ruleId: String, beforeEpochMillis: Long): RuleSnapshot?
     suspend fun record(snapshot: RuleSnapshot)
 }
 
@@ -90,6 +101,9 @@ class RoomRuleSnapshotRepository(private val dao: RuleSnapshotDao) : RuleSnapsho
         dao.find(ruleId, version)?.toDomain()
 
     override suspend fun latestSnapshot(ruleId: String): RuleSnapshot? = dao.latest(ruleId)?.toDomain()
+
+    override suspend fun latestSnapshotBefore(ruleId: String, beforeEpochMillis: Long): RuleSnapshot? =
+        dao.latestBefore(ruleId, beforeEpochMillis)?.toDomain()
 
     override suspend fun record(snapshot: RuleSnapshot) = dao.upsert(snapshot.toEntity())
 }
@@ -111,6 +125,9 @@ class InMemoryRuleSnapshotRepository(initial: List<RuleSnapshot> = emptyList()) 
 
     override suspend fun latestSnapshot(ruleId: String): RuleSnapshot? =
         RuleSnapshotHistory.latest(snapshots.value, ruleId)
+
+    override suspend fun latestSnapshotBefore(ruleId: String, beforeEpochMillis: Long): RuleSnapshot? =
+        RuleSnapshotHistory.latestBefore(snapshots.value, ruleId, beforeEpochMillis)
 
     override suspend fun record(snapshot: RuleSnapshot) {
         snapshots.value = RuleSnapshotHistory.merged(snapshots.value, snapshot)

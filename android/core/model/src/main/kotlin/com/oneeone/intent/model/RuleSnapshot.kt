@@ -46,4 +46,15 @@ object RuleSnapshotHistory {
 
     fun find(snapshots: List<RuleSnapshot>, ruleId: String, version: Int): RuleSnapshot? =
         snapshots.firstOrNull { it.ruleId == ruleId && it.version == version }
+
+    /**
+     * 取 [ruleId] 在 [beforeEpochMillis] 时刻（含）之前最近保存的一条快照。
+     *
+     * 边界取闭区间：保存时刻与给定时刻相等也算「之前」，还原某条通知决策当时生效的规则时，
+     * 同一毫秒内的保存应当算数。同一毫秒里有多条不同版本的快照时取版本号更大的那条。
+     */
+    fun latestBefore(snapshots: List<RuleSnapshot>, ruleId: String, beforeEpochMillis: Long): RuleSnapshot? =
+        snapshots
+            .filter { it.ruleId == ruleId && it.savedAtEpochMillis <= beforeEpochMillis }
+            .maxWithOrNull(compareBy<RuleSnapshot> { it.savedAtEpochMillis }.thenBy { it.version })
 }

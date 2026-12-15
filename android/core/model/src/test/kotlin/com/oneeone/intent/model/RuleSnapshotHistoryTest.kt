@@ -74,4 +74,39 @@ class RuleSnapshotHistoryTest {
         assertNull(RuleSnapshotHistory.find(snapshots, "r1", version = 7))
         assertEquals(1, RuleSnapshotHistory.find(snapshots, "r1", version = 1)?.version)
     }
+
+    @Test
+    fun `latestBefore returns the snapshot saved closest before the given time`() {
+        val snapshots = listOf(
+            snapshot("r1", 1, savedAt = 100),
+            snapshot("r1", 2, savedAt = 300),
+            snapshot("r1", 3, savedAt = 500),
+        )
+
+        assertEquals(2, RuleSnapshotHistory.latestBefore(snapshots, "r1", 400)?.version)
+        assertEquals(3, RuleSnapshotHistory.latestBefore(snapshots, "r1", 999)?.version)
+    }
+
+    @Test
+    fun `latestBefore treats the boundary as inclusive`() {
+        val snapshots = listOf(snapshot("r1", 1, savedAt = 100), snapshot("r1", 2, savedAt = 300))
+
+        assertEquals(2, RuleSnapshotHistory.latestBefore(snapshots, "r1", 300)?.version)
+    }
+
+    @Test
+    fun `latestBefore picks the higher version when save times tie`() {
+        val snapshots = listOf(snapshot("r1", 2, savedAt = 200), snapshot("r1", 1, savedAt = 200))
+
+        assertEquals(2, RuleSnapshotHistory.latestBefore(snapshots, "r1", 200)?.version)
+    }
+
+    @Test
+    fun `latestBefore ignores other rules and times before the first snapshot`() {
+        val snapshots = listOf(snapshot("r1", 1, savedAt = 100), snapshot("r2", 9, savedAt = 50))
+
+        assertEquals(1, RuleSnapshotHistory.latestBefore(snapshots, "r1", 100)?.version)
+        assertNull(RuleSnapshotHistory.latestBefore(snapshots, "r1", 99))
+        assertNull(RuleSnapshotHistory.latestBefore(snapshots, "r-missing", 999))
+    }
 }

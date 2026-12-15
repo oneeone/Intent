@@ -70,6 +70,20 @@ class InMemoryRuleSnapshotRepositoryTest {
     }
 
     @Test
+    fun `latestSnapshotBefore returns the rule as it was at the given time`() = runTest {
+        // savedAt 默认等于 version，1/3/5 三个版本分别保存在 1、3、5
+        val repository = InMemoryRuleSnapshotRepository(
+            listOf(snapshot("r1", 1), snapshot("r1", 3), snapshot("r1", 5)),
+        )
+
+        assertEquals(3, repository.latestSnapshotBefore("r1", 4)?.version)
+        assertEquals(3, repository.latestSnapshotBefore("r1", 3)?.version)
+        assertEquals(5, repository.latestSnapshotBefore("r1", 10)?.version)
+        assertNull(repository.latestSnapshotBefore("r1", 0))
+        assertNull(repository.latestSnapshotBefore("r-other", 10))
+    }
+
+    @Test
     fun `saving through the decorating repository records a snapshot`() = runTest {
         val rules = InMemoryRuleRepository()
         val snapshots = InMemoryRuleSnapshotRepository()

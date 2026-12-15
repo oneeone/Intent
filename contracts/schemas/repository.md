@@ -59,6 +59,7 @@ interface RuleSnapshotRepository {
     fun observeHistory(ruleId: String): Flow<List<RuleSnapshot>>
     suspend fun getSnapshot(ruleId: String, version: Int): RuleSnapshot?
     suspend fun latestSnapshot(ruleId: String): RuleSnapshot?
+    suspend fun latestSnapshotBefore(ruleId: String, beforeEpochMillis: Long): RuleSnapshot?
     suspend fun record(snapshot: RuleSnapshot)
 }
 ```
@@ -68,6 +69,7 @@ interface RuleSnapshotRepository {
 | `observeHistory(ruleId)` | 该规则的全部快照，按 `version` 降序，同版本再按 `savedAtEpochMillis` 降序 |
 | `getSnapshot(ruleId, version)` | 取指定版本，未命中返回 `null` |
 | `latestSnapshot(ruleId)` | 取版本号最大的一条 |
+| `latestSnapshotBefore(ruleId, beforeEpochMillis)` | 取该规则在给定时刻（含）之前最近保存的一条快照，不存在返回 `null`。排序按 `savedAtEpochMillis` 降序，同一毫秒内再按 `version` 降序；用于还原某条通知决策当时生效的规则，解释页与纠错页使用 |
 | `record(snapshot)` | 写入一条快照。`(ruleId, version)` 已存在时整体覆盖，不并列两条 |
 
 `RuleSnapshot` 是 `Rule` 加 `savedAtEpochMillis`，主键语义为 `(ruleId, version)`。同一版本重复保存时覆盖，是为了避免「版本号没涨、内容被改过」的规则在历史里出现两份互相矛盾的同版本记录。
@@ -91,7 +93,7 @@ interface RuleSnapshotRepository {
 
 - 还没有分页。C 已确认首批数据量不大，暂不需要；后续若需要，新增方法而不是改 `observeRecords` 签名
 - 规则列表按启用状态筛选由 C 在界面层完成，DAO 不提供该过滤
-- 快照按规则 ID 查询已具备。按时间段、分页与自定义排序的查询待 `B-W2-02` 拿到 C 的查询条件后追加，届时本文档同步更新
+- 快照查询只做规则维度：按 `ruleId` 列历史、按 `(ruleId, version)` 取单条、取最新、取给定时刻之前最近一条。C 确认界面按规则看历史，不做全局时间轴，因此不提供按时间段列快照列表、分页与自定义排序；快照条数少，全量返回
 - 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移与统一入口 `buildIntentDatabase` 已就绪，app 侧接入在 `#42`；迁移的自动化验证与 schema 资产入库放到 `B-W3-02`
 
 ## W1-D3 确认结果

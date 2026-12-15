@@ -74,6 +74,8 @@ interface RuleSnapshotRepository {
 
 写快照由 `SnapshottingRuleRepository` 装饰器完成，包在 `RuleRepository` 外面：先落当前规则，再写快照。写快照失败不影响规则本身，结果是当前规则是新版、历史少一条；反过来「历史有、当前没有」更难解释。两次写不在同一事务里，事务收口留给 `B-W3-02`。
 
+`version` 由调用方递增（`MainViewModel.updateRule` 是 `rule.copy(version = rule.version + 1)`），`SnapshottingRuleRepository` 只照抄传入的 `Rule`，不替调用方改版本号。原地 `save` 同一个 `version` 会覆盖该版本的快照，表现为历史没有新增一条，这一点符合主键语义。
+
 删除规则不级联删除快照，`rule_snapshots` 没有外键。历史一旦产生就不再变动，这是回溯的前提。
 
 ## 两种实现
@@ -90,7 +92,7 @@ interface RuleSnapshotRepository {
 - 还没有分页。C 已确认首批数据量不大，暂不需要；后续若需要，新增方法而不是改 `observeRecords` 签名
 - 规则列表按启用状态筛选由 C 在界面层完成，DAO 不提供该过滤
 - 快照按规则 ID 查询已具备。按时间段、分页与自定义排序的查询待 `B-W2-02` 拿到 C 的查询条件后追加，届时本文档同步更新
-- 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移已完成，其余历史迁移在 `B-W3-02` 统一复核
+- 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移与统一入口 `buildIntentDatabase` 已就绪，app 侧接入在 `#42`；迁移的自动化验证与 schema 资产入库放到 `B-W3-02`
 
 ## W1-D3 确认结果
 

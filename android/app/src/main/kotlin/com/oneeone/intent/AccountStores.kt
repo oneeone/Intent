@@ -1,12 +1,13 @@
 package com.oneeone.intent
 
 import android.content.Context
-import androidx.room.Room
-import com.oneeone.intent.data.IntentDatabase
 import com.oneeone.intent.data.NotificationRepository
 import com.oneeone.intent.data.RoomNotificationRepository
 import com.oneeone.intent.data.RoomRuleRepository
+import com.oneeone.intent.data.RoomRuleSnapshotRepository
 import com.oneeone.intent.data.RuleRepository
+import com.oneeone.intent.data.SnapshottingRuleRepository
+import com.oneeone.intent.data.buildIntentDatabase
 
 /**
  * 一个账号对应一套仓储和一个独立的数据库文件。
@@ -42,16 +43,15 @@ internal class AccountStores(context: Context) {
     /** 同一个身份只开一次库，切回来复用同一个实例，不做重复的打开与关闭。 */
     fun forAccount(accountId: String): AccountRepositories = synchronized(opened) {
         opened.getOrPut(accountId) {
-            val database = Room.databaseBuilder(
-                appContext,
-                IntentDatabase::class.java,
-                accountDatabaseName(accountId),
-            )
-                // 数据库版本 3 的迁移排在 B-W3-02，补齐前按版本重建，宁可丢数据也不要在启动时崩。
-                .fallbackToDestructiveMigration(dropAllTables = true)
-                .build()
+            // 建库走 core:data 的统一入口，迁移由它一次性挂上；这里不再自己开破坏性回退，
+            // 否则版本号和 core:data 对不上，用户升级时整个账号库会被重建。
+            val database = buildIntentDatabase(appContext, accountDatabaseName(accountId))
             AccountRepositories(
-                rules = RoomRuleRepository(database.ruleDao()),
+                // 快照写入挂在保存规则的同一处：手填规则和 AI 生成的规则都只调 save，历史不会漏记。
+                rules = SnapshottingRuleRepository(
+                    delegate = RoomRuleRepository(database.ruleDao()),
+                    snapshots = RoomRuleSnapshotRepository(database.ruleSnapshotDao()),
+                ),
                 notifications = RoomNotificationRepository(database.notificationDao()),
             )
         }

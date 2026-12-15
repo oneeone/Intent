@@ -65,6 +65,13 @@ interface NotificationDao {
     suspend fun findByKey(key: String): NotificationEntity?
 
     /**
+     * 与 [findByKey] 同义，只回一个布尔值。去重链路上每条通知都要问一次，
+     * 不要把整行读回来再判空。
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM notifications WHERE notificationKey = :key)")
+    suspend fun hasKey(key: String): Boolean
+
+    /**
      * 按 eventId 反查。eventId 不唯一（同一事件理论上可能对应多条被覆盖的记录），
      * 取决策时间最新的一条，避免详情页拿到旧数据。
      */
@@ -91,6 +98,8 @@ class RoomNotificationRepository(private val dao: NotificationDao) : Notificatio
 
     override suspend fun getByEventId(eventId: String): NotificationRecord? =
         dao.findByEventId(eventId)?.toDomain()
+
+    override suspend fun containsNotification(notificationKey: String): Boolean = dao.hasKey(notificationKey)
 
     override suspend fun save(record: NotificationRecord) = dao.upsert(record.toEntity())
 

@@ -172,6 +172,8 @@ private class FakeNotificationDao : NotificationDao {
 
     override suspend fun findByKey(key: String): NotificationEntity? = records.value[key]
 
+    override suspend fun hasKey(key: String): Boolean = records.value.containsKey(key)
+
     override suspend fun findByEventId(eventId: String): NotificationEntity? = records.value.values
         .filter { it.eventId == eventId }
         .maxByOrNull(NotificationEntity::decidedAtEpochMillis)

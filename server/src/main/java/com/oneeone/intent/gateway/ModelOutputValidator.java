@@ -98,6 +98,9 @@ public class ModelOutputValidator {
         requireInt(value, "startMinute", 0, 1439);
         requireInt(value, "endMinute", 0, 1439);
         requireUniqueEnumArray(value, "days", DAYS, false);
+        if (value.get("startMinute").intValue() == value.get("endMinute").intValue()) {
+            throw invalid("timeWindow 的 startMinute 与 endMinute 不能相等");
+        }
     }
 
     private void validateExceptions(JsonNode value) {
@@ -137,8 +140,8 @@ public class ModelOutputValidator {
 
     private void requireInt(JsonNode node, String field, int min, int max) {
         JsonNode value = node.get(field);
-        if (value == null || !value.isIntegralNumber()) {
-            throw invalid("字段 " + field + " 缺失或不是整数");
+        if (value == null || !value.isIntegralNumber() || !value.canConvertToInt()) {
+            throw invalid("字段 " + field + " 缺失、不是整数或超出 int 范围");
         }
         int number = value.intValue();
         if (number < min || number > max) {
@@ -161,14 +164,15 @@ public class ModelOutputValidator {
             int maxItems
     ) {
         JsonNode value = node.get(field);
-        if (value == null || value.isNull()) {
+        if (value == null) {
             if (required) {
                 throw invalid("字段 " + field + " 缺失");
             }
             return;
         }
+        // 显式 null 与其他非数组类型都属于非法：schema 只允许数组或字段缺省。
         if (!value.isArray()) {
-            throw invalid("字段 " + field + " 必须是数组");
+            throw invalid("字段 " + field + " 必须是数组，不能是 null 或其他类型");
         }
         if (value.size() > maxItems) {
             throw invalid("字段 " + field + " 数量超过上限 " + maxItems);
@@ -186,14 +190,15 @@ public class ModelOutputValidator {
 
     private void requireUniqueEnumArray(JsonNode node, String field, Set<String> allowed, boolean required) {
         JsonNode value = node.get(field);
-        if (value == null || value.isNull()) {
+        if (value == null) {
             if (required) {
                 throw invalid("字段 " + field + " 缺失");
             }
             return;
         }
+        // 显式 null 与其他非数组类型都属于非法：schema 只允许数组或字段缺省。
         if (!value.isArray()) {
-            throw invalid("字段 " + field + " 必须是数组");
+            throw invalid("字段 " + field + " 必须是数组，不能是 null 或其他类型");
         }
         Set<String> seen = new HashSet<>();
         for (JsonNode item : value) {

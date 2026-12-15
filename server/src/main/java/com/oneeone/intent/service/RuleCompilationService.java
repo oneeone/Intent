@@ -55,7 +55,9 @@ public class RuleCompilationService {
                 DecisionAction.valueOf(draft.path("action").asText()),
                 draft.path("priority").asInt(),
                 ConfidenceLevel.valueOf(draft.path("confidence").asText()),
-                draft.path("requiresConfirmation").asBoolean()
+                draft.path("requiresConfirmation").asBoolean(),
+                toTimeWindow(draft.path("timeWindow")),
+                toExceptions(draft.path("exceptions"))
         );
 
         return new RuleDraftResponse(
@@ -79,6 +81,29 @@ public class RuleCompilationService {
             node.forEach(item -> values.add(NotificationCategory.valueOf(item.asText())));
         }
         return List.copyOf(values);
+    }
+
+    private TimeWindow toTimeWindow(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        return new TimeWindow(
+                node.path("startMinute").asInt(),
+                node.path("endMinute").asInt(),
+                toStringList(node.path("days"))
+        );
+    }
+
+    private RuleExceptions toExceptions(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        return new RuleExceptions(
+                toStringList(node.path("packageNames")),
+                toStringList(node.path("keywords")),
+                toCategoryList(node.path("categories")),
+                toStringList(node.path("titleKeywords"))
+        );
     }
 
     private String currentRequestId() {

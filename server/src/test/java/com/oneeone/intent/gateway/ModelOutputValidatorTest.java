@@ -80,6 +80,48 @@ class ModelOutputValidatorTest {
     }
 
     @Test
+    void rejectsRuleDraftWithPriorityBeyondIntRange() {
+        ObjectNode node = validRuleDraft();
+        node.put("priority", 4294967296L);
+        assertInvalid(ModelTaskType.RULE_COMPILATION, node);
+    }
+
+    @Test
+    void rejectsRuleDraftWithExplicitNullKeywords() {
+        ObjectNode node = validRuleDraft();
+        node.set("keywords", objectMapper.nullNode());
+        assertInvalid(ModelTaskType.RULE_COMPILATION, node);
+    }
+
+    @Test
+    void rejectsRuleDraftWithExplicitNullCategories() {
+        ObjectNode node = validRuleDraft();
+        node.set("categories", objectMapper.nullNode());
+        assertInvalid(ModelTaskType.RULE_COMPILATION, node);
+    }
+
+    @Test
+    void rejectsRuleDraftWithEqualTimeWindowMinutes() {
+        ObjectNode node = validRuleDraft();
+        ObjectNode timeWindow = objectMapper.createObjectNode();
+        timeWindow.put("startMinute", 60);
+        timeWindow.put("endMinute", 60);
+        node.set("timeWindow", timeWindow);
+        assertInvalid(ModelTaskType.RULE_COMPILATION, node);
+    }
+
+    @Test
+    void rejectsRuleDraftWithExplicitNullDays() {
+        ObjectNode node = validRuleDraft();
+        ObjectNode timeWindow = objectMapper.createObjectNode();
+        timeWindow.put("startMinute", 0);
+        timeWindow.put("endMinute", 60);
+        timeWindow.set("days", objectMapper.nullNode());
+        node.set("timeWindow", timeWindow);
+        assertInvalid(ModelTaskType.RULE_COMPILATION, node);
+    }
+
+    @Test
     void rejectsRuleDraftWithUnknownField() {
         ObjectNode node = validRuleDraft();
         node.put("extraField", "should-be-rejected");

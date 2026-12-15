@@ -127,6 +127,59 @@ class CircuitBreakerModelGatewayTest {
         }
     }
 
+    @Test
+    void trialFailureReopensCircuit() throws InterruptedException {
+        failTimes(THRESHOLD);
+        Thread.sleep(COOLDOWN_MS + 30);
+
+        // 试探请求失败：应重新打开熔断并重新进入冷却。
+        delegate.fail = true;
+        assertThrows(ModelGatewayException.class, () -> breaker.complete(task()));
+        assertFalse(breaker.health().available());
+
+        // 重新冷却期内即使下游恢复也不放行。
+        delegate.fail = false;
+        ModelGatewayException exception = assertThrows(ModelGatewayException.class,
+                () -> breaker.complete(task()));
+        assertEquals(ErrorCode.SERVICE_UNAVAILABLE, exception.getErrorCode());
+    }
+
+    @Test
+    void rejectsAllRequestsWhileOpenUnderConcurrency() throws Exception {
+        failTimes(THRESHOLD);
+        delegate.fail = false;
+        delegate.calls.set(0);
+
+        int n = 100;
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        breaker.complete(task());
+                        return 0;
+                    } catch (ModelGatewayException exception) {
+                        return exception.getErrorCode() == ErrorCode.SERVICE_UNAVAILABLE ? 1 : 0;
+                    }
+                }));
+            }
+            start.countDown();
+
+            int rejected = 0;
+            for (Future<Integer> future : futures) {
+                rejected += future.get(5, TimeUnit.SECONDS);
+            }
+
+            assertEquals(n, rejected, "冷却期内并发请求应全部被快速拒绝");
+            assertEquals(0, delegate.calls.get(), "冷却期内不应再调用下游");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private void failTimes(int times) {
         delegate.fail = true;
         for (int i = 0; i < times; i++) {

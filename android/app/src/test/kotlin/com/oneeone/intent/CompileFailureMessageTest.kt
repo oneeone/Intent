@@ -22,7 +22,7 @@ class CompileFailureMessageTest {
 
     @Test
     fun `网络类失败说检查网络后重试`() {
-        listOf("TIMEOUT", "NETWORK_ERROR", "UNAVAILABLE", "SERVICE_UNAVAILABLE").forEach { code ->
+        listOf("TIMEOUT", "MODEL_TIMEOUT", "NETWORK_ERROR", "UNAVAILABLE", "SERVICE_UNAVAILABLE").forEach { code ->
             assertEquals("连不上云端，检查网络后重试", compileFailureMessage(code))
         }
     }
@@ -34,9 +34,20 @@ class CompileFailureMessageTest {
 
     @Test
     fun `读不懂说换个说法`() {
-        listOf("BAD_REQUEST", "INVALID_TEXT", "SCHEMA_INVALID").forEach { code ->
+        listOf("BAD_REQUEST", "VALIDATION_ERROR", "INVALID_TEXT", "SCHEMA_INVALID").forEach { code ->
             assertEquals("这句话没读懂，换个说法试试", compileFailureMessage(code))
         }
+    }
+
+    @Test
+    fun `服务端真实错误码都有面向用户的说法`() {
+        // 对应 server/src/main/java/com/oneeone/intent/api/ErrorCode.java 里编译接口可能返回的码，
+        // 不能落到 else 的「草稿生成失败：<CODE>」。
+        assertEquals("和服务端的版本对不上，更新应用后再试", compileFailureMessage("SCHEMA_UNSUPPORTED"))
+        assertEquals("这段描述里有不方便上传的内容，换个说法试试", compileFailureMessage("REDACTION_REQUIRED"))
+        assertEquals("这段话太长了，精简一下再试", compileFailureMessage("CONTENT_TOO_LARGE"))
+        assertEquals("云端这次没生成可用的草稿，再试一次", compileFailureMessage("MODEL_OUTPUT_INVALID"))
+        assertEquals("云端出错了，稍后再试", compileFailureMessage("INTERNAL_ERROR"))
     }
 
     @Test

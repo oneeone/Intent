@@ -147,7 +147,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val completedToday by mainViewModel.completedRecordsToday.collectAsStateWithLifecycle()
     val draft by mainViewModel.draft.collectAsStateWithLifecycle()
     val compiling by mainViewModel.compiling.collectAsStateWithLifecycle()
-    val message by mainViewModel.message.collectAsStateWithLifecycle()
+    val compileFailure by mainViewModel.compileFailure.collectAsStateWithLifecycle()
     val onboarded by mainViewModel.onboarded.collectAsStateWithLifecycle()
 
     // 重看引导时从头开始；上一次走过留下的位置全部作废，等页面重新上报
@@ -392,7 +392,8 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 RuleCreateScreen(
                     draft = draft,
                     compiling = compiling,
-                    message = message,
+                    errorMessage = compileFailure?.message,
+                    errorRetryable = compileFailure?.retryable == true,
                     prefill = prefill,
                     onPropose = mainViewModel::proposeRule,
                     onSave = mainViewModel::saveDraft,

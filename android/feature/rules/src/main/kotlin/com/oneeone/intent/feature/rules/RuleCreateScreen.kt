@@ -80,7 +80,8 @@ private val examples = listOf(
 fun RuleCreateScreen(
     draft: RuleDraft?,
     compiling: Boolean,
-    message: String?,
+    errorMessage: String? = null,
+    errorRetryable: Boolean = false,
     prefill: String? = null,
     onPropose: (String) -> Unit,
     onSave: (RuleDraft) -> Unit,
@@ -127,7 +128,8 @@ fun RuleCreateScreen(
                     text = text,
                     onTextChange = { text = it },
                     compiling = compiling,
-                    message = message,
+                    errorMessage = errorMessage,
+                    errorRetryable = errorRetryable,
                     onPropose = { onPropose(text) },
                 )
                 2 -> StepTwo(
@@ -180,7 +182,8 @@ private fun StepOne(
     text: String,
     onTextChange: (String) -> Unit,
     compiling: Boolean,
-    message: String?,
+    errorMessage: String?,
+    errorRetryable: Boolean,
     onPropose: () -> Unit,
 ) {
     Text("规则设定", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
@@ -193,6 +196,8 @@ private fun StepOne(
         modifier = Modifier.fillMaxWidth().height(120.dp),
         placeholder = { Text("例如：所有外卖优惠通知静默收纳，不要打扰我") },
         shape = RoundedCornerShape(14.dp),
+        // 生成中锁住输入：草稿是按这句话算出来的，中途改字会让确认页和原话对不上
+        enabled = !compiling,
     )
     Spacer(Modifier.height(14.dp))
     Text("常见说法", fontSize = 12.sp, color = TextSecondary)
@@ -204,15 +209,28 @@ private fun StepOne(
                 .padding(bottom = 8.dp)
                 .background(CardBg, RoundedCornerShape(12.dp))
                 .border(1.dp, DividerSoft, RoundedCornerShape(12.dp))
-                .clickable { onTextChange(example) }
+                .clickable(enabled = !compiling) { onTextChange(example) }
                 .padding(12.dp),
         ) {
             Text(example, fontSize = 13.sp, color = TextPrimary)
         }
     }
-    if (message != null) {
-        Spacer(Modifier.height(6.dp))
-        Text(message, fontSize = 12.sp, color = AlertOrange)
+    if (errorMessage != null) {
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = errorMessage,
+                fontSize = 12.sp,
+                color = AlertOrange,
+                modifier = Modifier.weight(1f),
+            )
+            // 只有「换个时候再试就好」的失败才给重试，登录失效之类重试也没用
+            if (errorRetryable && !compiling) {
+                TextButton(onClick = onPropose) {
+                    Text("重试", fontSize = 13.sp, color = BrandIndigo)
+                }
+            }
+        }
     }
     Spacer(Modifier.height(16.dp))
     Button(

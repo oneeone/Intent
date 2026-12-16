@@ -7,9 +7,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.oneeone.intent.data.InMemoryNotificationRepository
+import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.NotificationRecord
-import com.oneeone.intent.data.NotificationRepository
-import com.oneeone.intent.data.RuleRepository
 import com.oneeone.intent.feature.inbox.CorrectionReason
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.ConfidenceLevel
@@ -33,15 +33,12 @@ import com.oneeone.intent.system.FakePlatformCapability
 import com.oneeone.intent.ui.DefaultAccentHistory
 import com.oneeone.intent.ui.UiPalette
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -57,7 +54,6 @@ private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 /** PRD 8 定的默认保留周期：5 天。 */
 const val DefaultRetentionDays = 5
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
@@ -91,11 +87,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ),
     )
 
-    // 数据层真身：每个账号一个 Room 库，切身份换一整套仓储；下面的 rawRecords / rules 跟着切。
-    private val accountStores = AccountStores(app)
-    private val repositories = MutableStateFlow(accountStores.forAccount("guest"))
-    private val notificationRepository: NotificationRepository get() = repositories.value.notifications
-    private val ruleRepository: RuleRepository get() = repositories.value.rules
+    private val notificationRepository = InMemoryNotificationRepository(initial = buildInitialRecords())
+    private val ruleRepository = InMemoryRuleRepository(initial = seedRules)
 
     // 登录页上的两条即时反馈：验证码有没有真的发出去、提交后云端怎么说
     private val _codeRequest = MutableStateFlow(CodeRequestState())
@@ -239,14 +232,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val healthState = platformCapability.healthState
 
-    val rules = repositories.flatMapLatest { it.rules.observeRules() }
+    val rules = ruleRepository.observeRules()
         .stateIn(viewModelScope, SharingStarted.Eagerly, seedRules)
 
     /** 当前身份：手机号，未登录时是 guest。每个身份各存一套记录、规则和完成状态。 */
     private var identity: String = prefs.getString("identity", null) ?: "guest"
 
-    // 收纳箱里左滑标记完成的记录：通知键 -> 完成时间。
-    // 通知表（NotificationEntity）没有完成时间这一列，所以这一份仍按账号存在 prefs 里。
+    // 收纳箱里左滑标记完成的记录：通知键 -> 完成时间
     private val completedAt = MutableStateFlow(LocalStore.decodeCompleted(prefs.getString("store_${identity}_completed", null)))
 
     /** 用户对判断的纠正，按账号各存一份；字段对齐 IF-08 的 CorrectionEvent。 */
@@ -263,13 +255,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _retentionDays = MutableStateFlow(prefs.getInt("retention_days", DefaultRetentionDays))
     val retentionDays = _retentionDays.asStateFlow()
 
-    private val rawRecords = repositories.flatMapLatest { it.notifications.observeRecords() }
+    private val rawRecords = notificationRepository.observeRecords()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // 列表按规则优先级从高到低排，同优先级再看时间（新的在前）
     val records = combine(
         rawRecords,
-        rules,
+        ruleRepository.observeRules(),
         completedAt,
         _retentionDays,
     ) { list, ruleList, done, days ->
@@ -415,6 +407,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ),
             )
             _draft.value = null
+            persistIdentity()
         }
     }
 
@@ -534,18 +527,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleRule(rule: Rule) {
         viewModelScope.launch {
             ruleRepository.save(rule.copy(enabled = !rule.enabled))
+            persistIdentity()
         }
     }
 
     fun deleteRule(id: String) {
         viewModelScope.launch {
             ruleRepository.delete(id)
+            persistIdentity()
         }
     }
 
     fun updateRule(rule: Rule) {
         viewModelScope.launch {
             ruleRepository.save(rule.copy(version = rule.version + 1))
+            persistIdentity()
         }
     }
 
@@ -553,6 +549,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveManualRule(rule: Rule) {
         viewModelScope.launch {
             ruleRepository.save(rule.copy(version = 1, enabled = true))
+            persistIdentity()
         }
     }
 
@@ -613,6 +610,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             notificationRepository.clear()
             completedAt.value = emptyMap()
             prefs.edit()
+                .putString(storeKey("records"), LocalStore.encodeRecords(emptyList()))
                 .putString(storeKey("completed"), LocalStore.encodeCompleted(emptyMap()))
                 .putBoolean(storeKey("cleared"), true)
                 .apply()
@@ -629,31 +627,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("cloud_ai", enabled).apply()
     }
 
-    /** 保留周期：1/5/30 天或 0（不自动清理）。改了周期就立刻按新周期清一次，不等下次启动。 */
+    /** 保留周期：1/5/30 天或 0（不自动清理）。超过周期的通知不再出现在收纳箱。 */
     fun setRetentionDays(days: Int) {
         _retentionDays.value = days
         prefs.edit().putInt("retention_days", days).apply()
-        viewModelScope.launch { pruneExpiredRecords(days) }
-    }
-
-    /**
-     * 保留周期真正生效：超过周期的通知和处理记录从内存与本机存储里删掉，而不只是在列表上过滤。
-     *
-     * 数据层目前只有 clear/save 两个写口，所以按「清掉再写回留下的那部分」实现；
-     * 等数据层提供按时间删除的方法后，这里换成一次调用即可，调用点不用改。
-     */
-    private suspend fun pruneExpiredRecords(days: Int = _retentionDays.value): Int {
-        if (days <= 0) return 0
-        val cutoff = System.currentTimeMillis() - days * DAY_MILLIS
-        val plan = planRetention(rawRecords.value, completedAt.value, cutoff)
-        if (!plan.changed) return 0
-        notificationRepository.clear()
-        plan.keptRecords.forEach { notificationRepository.save(it) }
-        completedAt.value = plan.keptCompleted
-        prefs.edit()
-            .putString(storeKey("completed"), LocalStore.encodeCompleted(plan.keptCompleted))
-            .apply()
-        return plan.removedCount
     }
 
     /** 导出用的整包 JSON：规则、判断记录和纠错记录各一段。 */
@@ -675,6 +652,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             completedAt.value = emptyMap()
             _corrections.value = emptyList()
             prefs.edit()
+                .putString(storeKey("records"), LocalStore.encodeRecords(emptyList()))
                 .putString(storeKey("completed"), LocalStore.encodeCompleted(emptyMap()))
                 .putString(storeKey("corrections"), LocalStore.encodeCorrections(emptyList()))
                 .putBoolean(storeKey("cleared"), true)
@@ -699,7 +677,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putString("phone", normalized).apply()
             return
         }
-        // 换身份前把完成状态和纠错记录落到这个身份的格子里，记录和规则本来就在库里
+        // 换身份前先把现在这份存进它自己的格子
         persistIdentity()
         persistProfile()
         loadIdentity(normalized)
@@ -761,54 +739,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun storeKey(field: String, id: String = identity): String = "store_${id}_$field"
 
-    /** 把当前身份下的完成状态和纠错记录存进它自己的格子；记录和规则在各自的库里，不用再抄一份。 */
+    /** 把当前身份下的记录、规则、完成状态写进它自己的存储格。 */
     private fun persistIdentity() {
         prefs.edit()
+            .putString(storeKey("records"), LocalStore.encodeRecords(rawRecords.value))
+            .putString(storeKey("rules"), LocalStore.encodeRules(rules.value))
             .putString(storeKey("completed"), LocalStore.encodeCompleted(completedAt.value))
             .putString(storeKey("corrections"), LocalStore.encodeCorrections(_corrections.value))
             .apply()
     }
 
-    /** 切换到某个身份：换一套 Room 仓储，别的账号的记录和规则在这个身份下读不到。 */
+    /** 切换到某个身份：把它的记录和规则装进内存，别的账号看不到。 */
     private fun loadIdentity(id: String) {
+        val recordsJson = prefs.getString(storeKey("records", id), null)
+        val rulesJson = prefs.getString(storeKey("rules", id), null)
         val completedJson = prefs.getString(storeKey("completed", id), null)
+
         identity = id
         prefs.edit().putString("identity", id).apply()
 
-        val stores = accountStores.forAccount(id)
-        repositories.value = stores
-        completedAt.value = LocalStore.decodeCompleted(completedJson)
-        _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
+        val restoredRecords = recordsJson?.let(LocalStore::decodeRecords).orEmpty()
+        val restoredRules = rulesJson?.let(LocalStore::decodeRules).orEmpty()
+        val previousRuleIds = rules.value.map { it.id }
         // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
         val cleared = prefs.getBoolean(storeKey("cleared", id), false)
-        // 播种只做一次：用户把规则全删了也是他的意思，下次启动不能又冒出来三条
-        val seeded = prefs.getBoolean(storeKey("seeded", id), false)
+        completedAt.value = LocalStore.decodeCompleted(completedJson)
+        _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
 
         viewModelScope.launch {
-            if (!seeded) {
-                if (stores.rules.observeRules().first().isEmpty()) {
-                    seedRules.forEach { stores.rules.save(it) }
-                }
-                prefs.edit().putBoolean(storeKey("seeded", id), true).apply()
-            }
-            var current = stores.notifications.observeRecords().first()
-            // 这个账号的库还是空的、而且没清空过，才算首次，才灌示例数据
-            if (current.isEmpty() && !cleared) {
-                current = buildInitialRecords()
-                current.forEach { stores.notifications.save(it) }
-            }
-            // 保留周期与孤儿完成态一起收：通知按发布时间，完成态只跟着活下来的通知
-            val days = _retentionDays.value
-            val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
-            val plan = planRetention(current, LocalStore.decodeCompleted(completedJson), cutoff)
-            if (plan.changed) {
-                stores.notifications.clear()
-                plan.keptRecords.forEach { stores.notifications.save(it) }
-                prefs.edit()
-                    .putString(storeKey("completed", id), LocalStore.encodeCompleted(plan.keptCompleted))
-                    .apply()
-            }
-            completedAt.value = plan.keptCompleted
+            notificationRepository.clear()
+            restoredRecords.ifEmpty { if (cleared) emptyList() else buildInitialRecords() }
+                .forEach { notificationRepository.save(it) }
+            previousRuleIds.forEach { ruleRepository.delete(it) }
+            restoredRules.ifEmpty { seedRules }.forEach { ruleRepository.save(it) }
         }
     }
 
@@ -939,7 +902,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        // 退出前把这个账号的完成状态、纠错记录、名字和头像落到它自己的格子里
+        // 退出前把这一个账号的记录、规则、名字、头像都存进它自己的格子
         persistIdentity()
         persistProfile()
         _phone.value = null

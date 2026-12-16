@@ -134,4 +134,34 @@ class InMemoryNotificationRepositoryTest {
 
         assertEquals(emptyList<NotificationRecord>(), repository.observeRecords().first())
     }
+
+    @Test
+    fun `containsNotification is true only for a saved key`() = runTest {
+        val repository = InMemoryNotificationRepository(listOf(record("evt-1", "fake|test|1", 100)))
+
+        assertEquals(true, repository.containsNotification("fake|test|1"))
+        assertEquals(false, repository.containsNotification("fake|test|2"))
+    }
+
+    @Test
+    fun `containsNotification follows save and clear`() = runTest {
+        val repository = InMemoryNotificationRepository()
+
+        repository.save(record("evt-1", "fake|test|1", 100))
+        assertEquals(true, repository.containsNotification("fake|test|1"))
+
+        repository.clear()
+        assertEquals(false, repository.containsNotification("fake|test|1"))
+    }
+
+    @Test
+    fun `dropped duplicate key stays detectable after resave`() = runTest {
+        // 同一通知重投，eventId 变了、notificationKey 不变，仍然算已处理
+        val repository = InMemoryNotificationRepository()
+        repository.save(record("evt-1", "fake|test|1", 100))
+        repository.save(record("evt-2", "fake|test|1", 200))
+
+        assertEquals(1, repository.observeRecords().first().size)
+        assertEquals(true, repository.containsNotification("fake|test|1"))
+    }
 }

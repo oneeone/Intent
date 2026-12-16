@@ -1,9 +1,15 @@
 package com.oneeone.intent.notification
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 data class NotificationListenerStatus(
     val accessGranted: Boolean,
@@ -28,6 +34,31 @@ class NotificationAccessController(
         accessGranted = isAccessGranted(),
         listenerConnected = NotificationEventBus.connectionState.value,
     )
+
+    fun observeAccessChanges(): Flow<Unit> = callbackFlow {
+        val resolver = appContext.contentResolver
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+        }
+        resolver.registerContentObserver(
+            Settings.Secure.getUriFor("enabled_notification_listeners"),
+            false,
+            observer,
+        )
+        trySend(Unit)
+        awaitClose { resolver.unregisterContentObserver(observer) }
+    }
+
+    fun requestReconnect() {
+        val status = currentStatus()
+        if (status.accessGranted && !status.listenerConnected) {
+            NotificationListenerService.requestRebind(
+                ComponentName(appContext, IntentNotificationListenerService::class.java),
+            )
+        }
+    }
 
     fun notificationAccessSettingsIntent(): Intent = Intent(
         Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,

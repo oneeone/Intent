@@ -571,6 +571,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                     healthState = healthState,
                     onToggleProtection = mainViewModel::toggleProtection,
                     onRefresh = mainViewModel::refreshHealth,
+                    onReconnect = mainViewModel::reconnectNotificationListener,
                     onBack = { navController.popBackStack() },
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
                     onOpenPostingSettings = {

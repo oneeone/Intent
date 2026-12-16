@@ -1,8 +1,5 @@
 package com.oneeone.intent.web;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-
 /**
  * 令牌桶限流器：为模型接口提供进程内限流，保护下游模型不被突发请求压垮。
  *
@@ -10,7 +7,6 @@ import org.springframework.stereotype.Component;
  * 由上层映射为 {@code RATE_LIMITED}。实现刻意保持单线程串行（synchronized），
  * 竞态窗口小、语义清晰，足够应对当前 Mock 阶段的并发量。
  */
-@Component
 public class TokenBucketRateLimiter {
     private final double capacity;
     private final double refillPerSecond;
@@ -19,9 +15,13 @@ public class TokenBucketRateLimiter {
     private long lastRefillNanos;
 
     public TokenBucketRateLimiter(
-            @Value("${intent.rate-limit.capacity:10}") double capacity,
-            @Value("${intent.rate-limit.refill-per-second:2}") double refillPerSecond
+            double capacity,
+            double refillPerSecond
     ) {
+        if (!Double.isFinite(capacity) || capacity < 1
+                || !Double.isFinite(refillPerSecond) || refillPerSecond <= 0) {
+            throw new IllegalArgumentException("限流容量至少为 1，补充速率必须为正数");
+        }
         this.capacity = capacity;
         this.refillPerSecond = refillPerSecond;
         this.tokens = capacity;
@@ -36,6 +36,13 @@ public class TokenBucketRateLimiter {
             return true;
         }
         return false;
+    }
+
+    public synchronized void acquire() {
+        if (!tryAcquire()) {
+            long seconds = (long) Math.ceil((1 - tokens) / refillPerSecond);
+            throw new RateLimitExceededException(Math.max(1, seconds));
+        }
     }
 
     private void refill() {

@@ -64,7 +64,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(RateLimitExceededException.class)
     public ResponseEntity<ApiResponse<Void>> rateLimited(RateLimitExceededException exception) {
         log.warn("请求被限流 requestId={}", MDC.get("requestId"));
-        return build(ErrorCode.RATE_LIMITED, exception.getMessage(), null);
+        ErrorCode code = ErrorCode.RATE_LIMITED;
+        return ResponseEntity.status(code.getHttpStatus())
+                .header("Retry-After", Long.toString(exception.retryAfterSeconds()))
+                .body(ApiResponse.error(code, MDC.get("requestId"), exception.getMessage(), null));
     }
 
     @ExceptionHandler(Exception.class)

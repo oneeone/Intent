@@ -77,6 +77,7 @@ import com.oneeone.intent.ui.CorrectionScreen
 import com.oneeone.intent.ui.CustomScreen
 import com.oneeone.intent.ui.FeedbackScreen
 import com.oneeone.intent.ui.CompletedScreen
+import com.oneeone.intent.ui.ErrorScreen
 import com.oneeone.intent.ui.HelpScreen
 import com.oneeone.intent.ui.HomeScreen
 import com.oneeone.intent.ui.IntentTheme
@@ -195,7 +196,8 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val aiCorrections by mainViewModel.aiCorrections.collectAsStateWithLifecycle()
     val cloudAiEnabled by mainViewModel.cloudAiEnabled.collectAsStateWithLifecycle()
     val retentionDays by mainViewModel.retentionDays.collectAsStateWithLifecycle()
-    val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
+val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
+    val dataError by mainViewModel.dataError.collectAsStateWithLifecycle()
 
     // 通知访问权限要按真实状态判断：Fake 的健康状态里这一项恒为 true，
     // 但用户实际没勾过「通知使用权」，首页若照 Fake 显示就成了骗人的「保护中」。
@@ -570,7 +572,12 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 HealthScreen(
                     healthState = healthState,
                     onToggleProtection = mainViewModel::toggleProtection,
-                    onRefresh = mainViewModel::refreshHealth,
+                    // 重新检测时把权限读数一起刷新：这个值原本只在 ON_RESUME 更新，
+                    // 用户刚从系统设置回来再点检测，标题变了、明细行还停在旧值
+                    onRefresh = {
+                        accessGranted = hasNotificationAccess(uiContext)
+                        mainViewModel.refreshHealth()
+                    },
                     onBack = { navController.popBackStack() },
                     accessGranted = accessGranted,
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
@@ -578,6 +585,16 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             }
         }
     }
+
+        // 数据层起不来时盖在最上层：讲清楚现在数据会落到哪、给「重新打开」和「先继续用」两个出口
+        val shownDataError = dataError
+        if (shownDataError != null) {
+            ErrorScreen(
+                error = shownDataError,
+                onRetry = { mainViewModel.retryDataLayer() },
+                onDismiss = { mainViewModel.dismissDataError() },
+            )
+        }
 
         // 启动画面叠在最上层，转完一圈后整层淡出，首页随之淡入
         if (showSplash || splashAlpha > 0.01f) {

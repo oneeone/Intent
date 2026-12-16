@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.data.NotificationRepository
 import com.oneeone.intent.data.RuleRepository
+import com.oneeone.intent.data.RuleSnapshotRepository
 import com.oneeone.intent.feature.inbox.CorrectionReason
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.ConfidenceLevel
@@ -96,6 +97,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val notificationRepository: NotificationRepository get() = repositories.value.notifications
     private val ruleRepository: RuleRepository get() = repositories.value.rules
 
+    /**
+     * 详情页「命中规则」里显示的名字。
+     *
+     * 规则是可以改名的，通知又是几天前产生的，直接拿当前规则名会张冠李戴。
+     * 所以按这条判断的发生时刻去快照里取当时那一版；快照没有（历史从这一版才开始记）
+     * 才退回当前规则名，规则已被删除时留 null，页面自己写「规则已删除」。
+     */
+    private val _detailRuleName = MutableStateFlow<String?>(null)
+    val detailRuleName = _detailRuleName.asStateFlow()
+
+    fun loadDetailRuleName(record: NotificationRecord?) {
+        val ruleId = record?.decision?.matchedRuleId
+        if (ruleId == null) {
+            _detailRuleName.value = null
+            return
+        }
+        val decidedAt = record.decision.decidedAtEpochMillis
+        viewModelScope.launch {
+            val currentName = rules.value.firstOrNull { it.id == ruleId }?.name
+            _detailRuleName.value = resolveRuleNameAtDecision(
+                snapshots = repositories.value.snapshots,
+                ruleId = ruleId,
+                decidedAtEpochMillis = decidedAt,
+                currentName = currentName,
+            )
+        }
+    }
     private val _draft = MutableStateFlow<RuleDraft?>(null)
     val draft = _draft.asStateFlow()
 
@@ -973,3 +1001,15 @@ data class CustomEntry(
     val detail: String,
     val at: String,
 )
+
+/**
+ * 解释页要显示的规则名：优先取决策时刻那一版快照，取不到再退回当前规则名。
+ *
+ * 抽成挂起函数而不是写在 ViewModel 里，是为了用内存版快照仓储直接跑单测。
+ */
+internal suspend fun resolveRuleNameAtDecision(
+    snapshots: RuleSnapshotRepository,
+    ruleId: String,
+    decidedAtEpochMillis: Long,
+    currentName: String?,
+): String? = snapshots.latestSnapshotBefore(ruleId, decidedAtEpochMillis)?.rule?.name ?: currentName

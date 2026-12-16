@@ -18,11 +18,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 本地账号数据的编解码。
+ * 本机账号数据的编解码。
  *
- * 每个账号（手机号或 guest）各存一套记录、规则和已处理状态，
- * 统一以 JSON 字符串放进 SharedPreferences，这里只负责对象与 JSON 的互转，
- * 不接触存储本身，方便单独测试。
+ * 记录和规则已经搬进各自的 Room 库，这里只剩两件事：完成状态、纠错记录还要写进
+ * SharedPreferences，以及导出整包 JSON 时把记录和规则序列化出来。不接触存储本身，方便单独测试。
  */
 object LocalStore {
 
@@ -59,44 +58,6 @@ object LocalStore {
         return array.toString()
     }
 
-    fun decodeRecords(raw: String): List<NotificationRecord> = runCatching {
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { index -> decodeRecord(array.optJSONObject(index)) }
-    }.getOrDefault(emptyList())
-
-    private fun decodeRecord(item: JSONObject?): NotificationRecord? {
-        if (item == null) return null
-        val key = item.optString("key").takeIf { it.isNotBlank() } ?: return null
-        val action = enumOf<DecisionAction>(item.optString("action")) ?: return null
-        val envelope = NotificationEnvelope(
-            eventId = item.optString("eventId").ifBlank { key },
-            notificationKey = key,
-            packageName = item.optString("pkg"),
-            channelId = item.optString("channel").ifBlank { null },
-            postedAtEpochMillis = item.optLong("postedAt", 0L),
-            title = item.optString("title"),
-            content = item.optString("content"),
-            categoryHint = enumOf<NotificationCategory>(item.optString("category"))
-                ?: NotificationCategory.UNKNOWN,
-            sensitiveSignals = stringArray(item.optJSONArray("signals"))
-                .mapNotNull { enumOf<SensitiveSignal>(it) }
-                .toSet(),
-            hasOpenAction = item.optBoolean("openAction", false),
-        )
-        val decision = DecisionResult(
-            eventId = envelope.eventId,
-            action = action,
-            source = enumOf<DecisionSource>(item.optString("source")) ?: DecisionSource.DEFAULT_POLICY,
-            risk = enumOf<RiskLevel>(item.optString("risk")) ?: RiskLevel.LOW,
-            confidence = enumOf<ConfidenceLevel>(item.optString("confidence")) ?: ConfidenceLevel.MEDIUM,
-            reasonCode = item.optString("reason"),
-            matchedRuleId = item.optString("ruleId").ifBlank { null },
-            decidedAtEpochMillis = item.optLong("decidedAt", 0L),
-            latencyMillis = item.optLong("latency", 0L),
-        )
-        return NotificationRecord(envelope, decision)
-    }
-
     // endregion
 
     // region 规则
@@ -123,51 +84,10 @@ object LocalStore {
         return array.toString()
     }
 
-    fun decodeRules(raw: String): List<Rule> = runCatching {
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { index -> decodeRule(array.optJSONObject(index)) }
-    }.getOrDefault(emptyList())
-
-    private fun decodeRule(item: JSONObject?): Rule? {
-        if (item == null) return null
-        val id = item.optString("id").takeIf { it.isNotBlank() } ?: return null
-        val action = enumOf<DecisionAction>(item.optString("action")) ?: return null
-        return runCatching {
-            Rule(
-                id = id,
-                name = item.optString("name").ifBlank { "规则" },
-                enabled = item.optBoolean("enabled", true),
-                packageNames = stringArray(item.optJSONArray("packages")).toSet(),
-                keywords = stringArray(item.optJSONArray("keywords")).toSet(),
-                categories = stringArray(item.optJSONArray("categories"))
-                    .mapNotNull { enumOf<NotificationCategory>(it) }
-                    .toSet(),
-                action = action,
-                priority = item.optInt("priority", 50).coerceIn(0, 100),
-                version = item.optInt("version", 1).coerceAtLeast(1),
-                timeWindow = decodeTimeWindow(item.optJSONObject("timeWindow")),
-                exceptions = decodeExceptions(item.optJSONObject("exceptions")),
-            )
-        }.getOrNull()
-    }
-
     private fun encodeTimeWindow(window: TimeWindow): JSONObject = JSONObject().apply {
         put("start", window.startMinute)
         put("end", window.endMinute)
         put("days", JSONArray(window.days.map { it.name }))
-    }
-
-    private fun decodeTimeWindow(item: JSONObject?): TimeWindow? {
-        if (item == null) return null
-        return runCatching {
-            TimeWindow(
-                startMinute = item.optInt("start", 0).coerceIn(0, 1439),
-                endMinute = item.optInt("end", 0).coerceIn(0, 1439),
-                days = stringArray(item.optJSONArray("days"))
-                    .mapNotNull { enumOf<DayOfWeek>(it) }
-                    .toSet(),
-            )
-        }.getOrNull()
     }
 
     private fun encodeExceptions(exceptions: RuleExceptions): JSONObject = JSONObject().apply {
@@ -175,18 +95,6 @@ object LocalStore {
         put("keywords", JSONArray(exceptions.keywords.toList()))
         put("categories", JSONArray(exceptions.categories.map { it.name }))
         put("titles", JSONArray(exceptions.titleKeywords.toList()))
-    }
-
-    private fun decodeExceptions(item: JSONObject?): RuleExceptions {
-        if (item == null) return RuleExceptions()
-        return RuleExceptions(
-            packageNames = stringArray(item.optJSONArray("packages")).toSet(),
-            keywords = stringArray(item.optJSONArray("keywords")).toSet(),
-            categories = stringArray(item.optJSONArray("categories"))
-                .mapNotNull { enumOf<NotificationCategory>(it) }
-                .toSet(),
-            titleKeywords = stringArray(item.optJSONArray("titles")).toSet(),
-        )
     }
 
     // endregion

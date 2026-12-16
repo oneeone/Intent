@@ -48,6 +48,9 @@ dependencies {
     implementation(project(":feature:inbox"))
 
     implementation(libs.androidx.core.ktx)
+    // 数据层实现用 Room，但 core:data 只声明了 implementation，app 侧装配时需要自带运行时
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

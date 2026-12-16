@@ -34,11 +34,16 @@
 
 | 原因码 | 含义 |
 |---|---|
+| `OTP_PROTECTED` | 验证码类，建议 PROTECT |
+| `FINANCE_PROTECTED` | 金融类，建议 PROTECT |
 | `HUMAN_MESSAGE` | 人机对话类，建议 ALERT |
-| `FINANCE` | 金融类，建议 ARCHIVE 或 PROTECT |
 | `LOGISTICS` | 物流类，建议 ARCHIVE |
 | `PROMOTION` | 促销类，建议 ARCHIVE |
 | `UNKNOWN_PROTECTED` | 分类不出，按保护处理 |
+
+以上六项是服务端 `classify` 的取值白名单，`ModelOutputValidator` 按此校验。`OTP_PROTECTED` 与 `FINANCE_PROTECTED` 和「安全策略强制」一节同名：云端建议沿用同一组码，本地 `RiskGuard` 兜底时产出同样的值，端上按码映射文案不需要两套表。
+
+原表中的 `FINANCE` 不再作为云端建议原因码返回，客户端已有的 `FINANCE` 文案映射可保留作存量兜底，新代码不要再产生这个值。
 
 ## 变更规则
 

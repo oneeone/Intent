@@ -85,6 +85,12 @@ public class ModelOutputValidator {
         requireEnum(node, "confidence", CONFIDENCE_LEVELS);
         requireEnum(node, "suggestedAction", ACTIONS);
         requireEnum(node, "reasonCode", REASON_CODES);
+        String category = node.get("category").asText();
+        String reason = node.get("reasonCode").asText();
+        if (("OTP".equals(category) || "FINANCE".equals(category) || reason.endsWith("_PROTECTED"))
+                && !"PROTECT".equals(node.get("suggestedAction").asText())) {
+            throw invalid("受保护分类或原因码要求 PROTECT 动作");
+        }
     }
 
     private void validateTimeWindow(JsonNode value) {

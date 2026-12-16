@@ -3,9 +3,7 @@ package com.oneeone.intent.gateway;
 import com.oneeone.intent.api.ErrorCode;
 
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -13,12 +11,11 @@ import java.util.concurrent.TimeoutException;
  * 超时装饰器：为下游模型调用加上硬性时间预算。超过 {@code timeoutMs} 仍未返回时，
  * 取消任务并抛出 {@link ErrorCode#MODEL_TIMEOUT}，避免单个慢请求拖垮整条链路。
  *
- * <p>使用虚拟线程执行下游调用，阻塞语义与同步调用一致，但可以在超时后安全中断。
+ * <p>每次调用使用独立虚拟线程。取消仅请求中断，忽略中断的下游仍可能运行到结束。
  */
 public class TimeoutModelGateway implements ModelGateway {
     private final ModelGateway delegate;
     private final long timeoutMs;
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public TimeoutModelGateway(ModelGateway delegate, long timeoutMs) {
         this.delegate = delegate;
@@ -27,7 +24,8 @@ public class TimeoutModelGateway implements ModelGateway {
 
     @Override
     public ModelResult complete(ModelTask task) {
-        Future<ModelResult> future = executor.submit(() -> delegate.complete(task));
+        FutureTask<ModelResult> future = new FutureTask<>(() -> delegate.complete(task));
+        Thread.startVirtualThread(future);
         try {
             return future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException exception) {

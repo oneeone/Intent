@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.oneeone.intent.data.InMemoryNotificationRepository
+import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.data.NotificationRepository
 import com.oneeone.intent.data.RuleRepository
@@ -30,6 +32,7 @@ import com.oneeone.intent.notification.FakeNotificationSource
 import com.oneeone.intent.rule.RuleEngine
 import com.oneeone.intent.safety.RiskGuard
 import com.oneeone.intent.system.FakePlatformCapability
+import com.oneeone.intent.ui.AppError
 import com.oneeone.intent.ui.DefaultAccentHistory
 import com.oneeone.intent.ui.UiPalette
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -61,6 +65,8 @@ const val DefaultRetentionDays = 5
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
+    // 真实 HealthState 归 A（第二周第 5 至 7 天），这里先用 core:system 的占位，
+// 只把页面侧的读数与错误兜底理清楚，不替 A 造一个「真状态」
     private val platformCapability = FakePlatformCapability()
     private val ruleEngine = RuleEngine()
     private val riskGuard = RiskGuard()
@@ -93,7 +99,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // 数据层真身：每个账号一个 Room 库，切身份换一整套仓储；下面的 rawRecords / rules 跟着切。
     private val accountStores = AccountStores(app)
-    private val repositories = MutableStateFlow(accountStores.forAccount("guest"))
+
+    /** 核心链路起不来时的说明；页面拿它出一个错误页，而不是白屏。 */
+    private val _dataError = MutableStateFlow<AppError?>(null)
+    val dataError = _dataError.asStateFlow()
+
+    private val repositories = MutableStateFlow(openRepositories("guest"))
     private val notificationRepository: NotificationRepository get() = repositories.value.notifications
     private val ruleRepository: RuleRepository get() = repositories.value.rules
 
@@ -103,6 +114,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _loginError = MutableStateFlow<String?>(null)
     val loginError: StateFlow<String?> = _loginError.asStateFlow()
 
+    /**
+     * 开库失败不再让应用直接崩：退回内存仓储先撑住界面，同时挂一条错误说明，
+     * 用户能看见「这次的记录不会保存」，也能点重试重新开一次。
+     */
+    private fun openRepositories(accountId: String, reopen: Boolean = false): AccountRepositories =
+        runCatching { if (reopen) accountStores.reopen(accountId) else accountStores.forAccount(accountId) }
+            .onFailure {
+                _dataError.value = AppError(
+                    title = "本地记录打不开",
+                    message = "这个账号的数据库没能打开，新增的规则和通知只会留在内存里，重启就没了。" +
+                        "可以先重试；一直失败的话，把 Intent 的本地数据清一次再进。",
+                    retryLabel = "重新打开",
+                )
+            }
+            .getOrElse { fallbackRepositories() }
+
+    private fun fallbackRepositories(): AccountRepositories = AccountRepositories(
+        rules = InMemoryRuleRepository(seedRules),
+        notifications = InMemoryNotificationRepository(),
+    )
+
+    /** 数据层抛出来的异常统一收口：只挂错误页，不让它继续往上冒到进程。 */
+    private fun onDataLayerFailure(cause: Throwable) {
+        if (_dataError.value != null) return
+        _dataError.value = AppError(
+            title = "本地记录打不开",
+            message = "这个账号的数据库读不出来，可能是文件损坏、目录不可写，或者版本对不上。" +
+                "接下来新增的规则和通知只留在内存里，重启就没了；可以先重试，" +
+                "一直失败就把 Intent 的本地数据清一次。",
+            retryLabel = "重新打开",
+        )
+    }
+
+    fun dismissDataError() {
+        _dataError.value = null
+    }
+
+    /** 用户点「重新打开」：把缓存里那个已经坏掉的库关掉再重新开一份，成功就把错误页撤掉。 */
+    fun retryDataLayer() {
+        val id = identity
+        _dataError.value = null
+        // 必须走 reopen：forAccount 会把上次那个坏实例原样还回来，第一次查询照样失败
+        val opened = openRepositories(id, reopen = true)
+        repositories.value = opened
+        // 仍然失败时 openRepositories 已经把错误页重新挂上了，这里不再重复加载
+        if (_dataError.value == null) loadIdentity(id)
+    }
     private val _draft = MutableStateFlow<RuleDraft?>(null)
     val draft = _draft.asStateFlow()
 
@@ -242,7 +300,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val healthState = platformCapability.healthState
 
-    val rules = repositories.flatMapLatest { it.rules.observeRules() }
+    // 库坏了或打不开时，Room 的 Flow 会把异常抛进收集协程，直接把进程带走。
+    // 兜在内层：界面退成空列表、挂错误页，外层 repositories 还活着，重试换了仓储能接着收。
+    val rules = repositories.flatMapLatest { stores ->
+        stores.rules.observeRules().catch { onDataLayerFailure(it); emit(emptyList()) }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, seedRules)
 
     /** 当前身份：手机号，未登录时是 guest。每个身份各存一套记录、规则和完成状态。 */
@@ -266,7 +328,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _retentionDays = MutableStateFlow(prefs.getInt("retention_days", DefaultRetentionDays))
     val retentionDays = _retentionDays.asStateFlow()
 
-    private val rawRecords = repositories.flatMapLatest { it.notifications.observeRecords() }
+    private val rawRecords = repositories.flatMapLatest { stores ->
+        stores.notifications.observeRecords().catch { onDataLayerFailure(it); emit(emptyList()) }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // 列表按规则优先级从高到低排，同优先级再看时间（新的在前）
@@ -778,7 +842,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         identity = id
         prefs.edit().putString("identity", id).apply()
 
-        val stores = accountStores.forAccount(id)
+        // 换身份同样走 openRepositories：这个账号的库打不开时，界面还是能进去，只是先落内存
+        val stores = openRepositories(id)
         repositories.value = stores
         completedAt.value = LocalStore.decodeCompleted(completedJson)
         _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
@@ -788,30 +853,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val seeded = prefs.getBoolean(storeKey("seeded", id), false)
 
         viewModelScope.launch {
-            if (!seeded) {
-                if (stores.rules.observeRules().first().isEmpty()) {
-                    seedRules.forEach { stores.rules.save(it) }
+            // Room 是懒打开：库坏了要等到第一次查询才炸，所以兜底放在这里，和切身份同一个出口
+            val opened = runCatching {
+                if (!seeded) {
+                    if (stores.rules.observeRules().first().isEmpty()) {
+                        seedRules.forEach { stores.rules.save(it) }
+                    }
+                    prefs.edit().putBoolean(storeKey("seeded", id), true).apply()
                 }
-                prefs.edit().putBoolean(storeKey("seeded", id), true).apply()
+                var current = stores.notifications.observeRecords().first()
+                // 这个账号的库还是空的、而且没清空过，才算首次，才灌示例数据
+                if (current.isEmpty() && !cleared) {
+                    current = buildInitialRecords()
+                    current.forEach { stores.notifications.save(it) }
+                }
+                // 保留周期与孤儿完成态一起收：通知按发布时间，完成态只跟着活下来的通知
+                val days = _retentionDays.value
+                val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
+                val plan = planRetention(current, LocalStore.decodeCompleted(completedJson), cutoff)
+                if (plan.changed) {
+                    stores.notifications.clear()
+                    plan.keptRecords.forEach { stores.notifications.save(it) }
+                    prefs.edit()
+                        .putString(storeKey("completed", id), LocalStore.encodeCompleted(plan.keptCompleted))
+                        .apply()
+                }
+                completedAt.value = plan.keptCompleted
             }
-            var current = stores.notifications.observeRecords().first()
-            // 这个账号的库还是空的、而且没清空过，才算首次，才灌示例数据
-            if (current.isEmpty() && !cleared) {
-                current = buildInitialRecords()
-                current.forEach { stores.notifications.save(it) }
+            if (opened.isFailure) {
+                _dataError.value = AppError(
+                    title = "本地记录打不开",
+                    message = "这个账号的数据库读不出来，可能是文件损坏或者版本对不上。" +
+                        "接下来新增的规则和通知只会留在内存里，重启就没了；" +
+                        "可以先重试，一直失败就把 Intent 的本地数据清一次。",
+                    retryLabel = "重新打开",
+                )
+                repositories.value = fallbackRepositories()
+                // 把坏掉的那份实例关掉并从缓存里拿掉，重试时才会真的重新开一份新的
+                accountStores.discard(id)
             }
-            // 保留周期与孤儿完成态一起收：通知按发布时间，完成态只跟着活下来的通知
-            val days = _retentionDays.value
-            val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
-            val plan = planRetention(current, LocalStore.decodeCompleted(completedJson), cutoff)
-            if (plan.changed) {
-                stores.notifications.clear()
-                plan.keptRecords.forEach { stores.notifications.save(it) }
-                prefs.edit()
-                    .putString(storeKey("completed", id), LocalStore.encodeCompleted(plan.keptCompleted))
-                    .apply()
-            }
-            completedAt.value = plan.keptCompleted
         }
     }
 

@@ -144,6 +144,36 @@ class NotificationClosureTest {
         }
     }
 
+    @Test
+    fun disconnectedListenerShowsRecoveryOnHealthScreen() {
+        assertTrue(prefs.edit().clear()
+            .putBoolean("onboarded", true)
+            .putBoolean("store_guest_cleared", true)
+            .commit())
+        shell("cmd notification allow_listener $listener")
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { activity ->
+                compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("已暂停")
+                enableProtection()
+
+                // Feed the same connection states as the listener callbacks while access stays granted.
+                activity.onActivity { NotificationEventBus.setConnected(false) }
+                waitForLabel("已自动暂停")
+                compose.onNodeWithText("查看原因").performClick()
+                waitForLabel("尝试重连监听")
+                compose.onNodeWithText("监听服务已断开，连接恢复后继续保护。").assertIsDisplayed()
+                assertTrue(prefs.getBoolean("protection", false))
+
+                activity.onActivity { NotificationEventBus.setConnected(true) }
+                waitForLabel("降级运行")
+                compose.onNodeWithText("尝试重连监听").assertDoesNotExist()
+            }
+        } finally {
+            shell("cmd notification disallow_listener $listener")
+        }
+    }
+
     private fun enableProtection() {
         compose.onNodeWithText("开启保护").performClick()
         waitForLabel("降级运行")

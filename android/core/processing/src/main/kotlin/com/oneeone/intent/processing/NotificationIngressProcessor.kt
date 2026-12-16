@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
  */
 class NotificationIngressProcessor(
     private val notificationRepository: NotificationRepository,
-    private val rulesProvider: () -> List<Rule>,
+    private val rulesProvider: suspend () -> List<Rule>,
     private val decide: (NotificationEnvelope, List<Rule>) -> DecisionResult = LocalDecisionService()::decide,
     private val maxRecentKeys: Int = DEFAULT_MAX_RECENT_KEYS,
 ) {

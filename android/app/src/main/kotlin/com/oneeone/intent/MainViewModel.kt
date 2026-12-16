@@ -105,7 +105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val notificationIngressProcessor by lazy(LazyThreadSafetyMode.NONE) {
         NotificationIngressProcessor(
             notificationRepository = notificationRepository,
-            rulesProvider = { rules.value },
+            rulesProvider = { ruleRepository.observeRules().first() },
             decide = localDecisionService::decide,
         )
     }
@@ -400,7 +400,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshHealth() {
-        viewModelScope.launch { refreshNotificationHealth() }
+        viewModelScope.launch {
+            refreshNotificationHealth()
+            val health = platformCapability.healthState.value
+            if (platformCapability.protectionEnabled.value &&
+                health.notificationAccessGranted && !health.listenerConnected
+            ) {
+                try {
+                    notificationAccess.requestReconnect()
+                } catch (_: SecurityException) {
+                    // Permission can be revoked between the probe and the rebind request.
+                    refreshNotificationHealth()
+                }
+            }
+        }
     }
 
     fun reconnectNotificationListener() {

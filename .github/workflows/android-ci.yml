@@ -63,7 +63,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run notification closure on Android 34
+      - name: Run notification closure and restart recovery on Android 34
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
@@ -71,7 +71,7 @@ jobs:
           target: default
           disable-animations: true
           working-directory: android
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.oneeone.intent.NotificationClosureTest
+          script: bash ../scripts/verify_android_notification_recovery.sh
       - name: Upload emulator test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -80,3 +80,4 @@ jobs:
           path: |
             android/app/build/outputs/androidTest-results/connected
             android/app/build/reports/androidTests/connected
+            android/app/build/reports/notification-recovery

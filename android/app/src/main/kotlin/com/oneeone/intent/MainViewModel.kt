@@ -11,7 +11,6 @@ import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.feature.inbox.CorrectionReason
-import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionResult
@@ -27,9 +26,11 @@ import com.oneeone.intent.network.CloudResult
 import com.oneeone.intent.network.MockCloudGateway
 import com.oneeone.intent.notification.FakeNotificationScenario
 import com.oneeone.intent.notification.FakeNotificationSource
+import com.oneeone.intent.notification.NotificationEventBus
 import com.oneeone.intent.rule.RuleEngine
 import com.oneeone.intent.safety.RiskGuard
-import com.oneeone.intent.system.FakePlatformCapability
+import com.oneeone.intent.system.AndroidPlatformCapability
+import com.oneeone.intent.system.CapabilityResult
 import com.oneeone.intent.ui.DefaultAccentHistory
 import com.oneeone.intent.ui.UiPalette
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -56,7 +58,10 @@ const val DefaultRetentionDays = 5
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
-    private val platformCapability = FakePlatformCapability()
+    private val platformCapability = AndroidPlatformCapability(
+        context = app,
+        initialProtectionEnabled = prefs.getBoolean("protection", true),
+    )
     private val ruleEngine = RuleEngine()
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
@@ -179,9 +184,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        // 恢复上次的开关状态，避免重新打开应用后又回到默认值
-        val savedProtection = prefs.getBoolean("protection", true)
-        viewModelScope.launch { platformCapability.setProtectionEnabled(savedProtection) }
+        // 监听服务连接/断开时立即重算健康状态，避免健康页显示过期结果。
+        viewModelScope.launch {
+            NotificationEventBus.connectionState.collect { platformCapability.refreshHealth() }
+        }
         // 主题偏好：白天/夜间 + 主色，进应用即生效
         UiPalette.dark = prefs.getBoolean("theme_dark", false)
         UiPalette.accentArgb = prefs.getInt("accent_argb", 0xFF4A5BC4.toInt())
@@ -331,10 +337,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleProtection() {
         viewModelScope.launch {
-            val state = platformCapability.healthState.value.appState
-            val running = state == AppRunState.RUNNING || state == AppRunState.DEGRADED
-            platformCapability.setProtectionEnabled(!running)
-            prefs.edit().putBoolean("protection", !running).apply()
+            val enabled = !platformCapability.protectionEnabled.value
+            when (val result = platformCapability.setProtectionEnabled(enabled)) {
+                CapabilityResult.Success -> {
+                    prefs.edit().putBoolean("protection", enabled).apply()
+                }
+                is CapabilityResult.Failure -> {
+                    // 监听暂未连接时仍保留“已开启”意图，连接恢复后会自动进入运行态。
+                    val persisted = platformCapability.protectionEnabled.value
+                    prefs.edit().putBoolean("protection", persisted).apply()
+                    _message.value = result.reason
+                }
+                is CapabilityResult.Unsupported -> _message.value = result.reason
+            }
         }
     }
 

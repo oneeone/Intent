@@ -195,6 +195,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val aiCorrections by mainViewModel.aiCorrections.collectAsStateWithLifecycle()
     val cloudAiEnabled by mainViewModel.cloudAiEnabled.collectAsStateWithLifecycle()
     val retentionDays by mainViewModel.retentionDays.collectAsStateWithLifecycle()
+    val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
 
     // 通知访问权限要按真实状态判断：Fake 的健康状态里这一项恒为 true，
     // 但用户实际没勾过「通知使用权」，首页若照 Fake 显示就成了骗人的「保护中」。
@@ -418,12 +419,14 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             ) { entry ->
                 val index = entry.arguments?.getInt("index") ?: -1
                 val record = records.getOrNull(index)
+                // 规则可能改过名：按这条判断的发生时刻去快照里取当时那一版
+                LaunchedEffect(record?.decision?.eventId) {
+                    mainViewModel.loadDetailRuleName(record)
+                }
                 InboxDetailScreen(
                     record = record,
                     onBack = { navController.popBackStack() },
-                    ruleName = record?.decision?.matchedRuleId?.let { id ->
-                        rules.firstOrNull { it.id == id }?.name
-                    },
+                    ruleName = detailRuleName,
                     ruleId = record?.decision?.matchedRuleId,
                     corrected = record?.let { correctedIds.contains(it.decision.eventId) } == true,
                     onCorrect = { toAction, reason, note ->

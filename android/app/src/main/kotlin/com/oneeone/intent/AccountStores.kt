@@ -6,6 +6,7 @@ import com.oneeone.intent.data.RoomNotificationRepository
 import com.oneeone.intent.data.RoomRuleRepository
 import com.oneeone.intent.data.RoomRuleSnapshotRepository
 import com.oneeone.intent.data.RuleRepository
+import com.oneeone.intent.data.RuleSnapshotRepository
 import com.oneeone.intent.data.SnapshottingRuleRepository
 import com.oneeone.intent.data.buildIntentDatabase
 
@@ -19,6 +20,8 @@ import com.oneeone.intent.data.buildIntentDatabase
 internal data class AccountRepositories(
     val rules: RuleRepository,
     val notifications: NotificationRepository,
+    /** 规则快照：解释页要按决策时刻还原当时的规则名，不能只看当前规则。 */
+    val snapshots: RuleSnapshotRepository,
 )
 
 /**
@@ -46,13 +49,15 @@ internal class AccountStores(context: Context) {
             // 建库走 core:data 的统一入口，迁移由它一次性挂上；这里不再自己开破坏性回退，
             // 否则版本号和 core:data 对不上，用户升级时整个账号库会被重建。
             val database = buildIntentDatabase(appContext, accountDatabaseName(accountId))
+            val snapshots = RoomRuleSnapshotRepository(database.ruleSnapshotDao())
             AccountRepositories(
                 // 快照写入挂在保存规则的同一处：手填规则和 AI 生成的规则都只调 save，历史不会漏记。
                 rules = SnapshottingRuleRepository(
                     delegate = RoomRuleRepository(database.ruleDao()),
-                    snapshots = RoomRuleSnapshotRepository(database.ruleSnapshotDao()),
+                    snapshots = snapshots,
                 ),
                 notifications = RoomNotificationRepository(database.notificationDao()),
+                snapshots = snapshots,
             )
         }
     }

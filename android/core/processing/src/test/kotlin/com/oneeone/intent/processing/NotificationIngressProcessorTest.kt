@@ -11,11 +11,13 @@ import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.SensitiveSignal
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -157,6 +159,45 @@ class NotificationIngressProcessorTest {
     }
 
     @Test
+    fun `evicting a completed cache entry cannot release an in flight key`() = runTest {
+        val event = envelope(notificationKey = "android|app|blocked")
+        val repository = BlockingNotificationRepository(blockedKey = event.notificationKey)
+        val processor = NotificationIngressProcessor(
+            repository,
+            rulesProvider = { listOf(promotionRule) },
+            maxRecentKeys = 1,
+        )
+        val first = async { processor.process(event) }
+        assertEquals(event.notificationKey, repository.enteredSave.receive())
+        for (index in 1..2) {
+            assertTrue(processor.process(envelope("evt-$index", "android|app|$index")) is IngressProcessingResult.Processed)
+        }
+
+        val duplicate = withTimeout(1_000) { processor.process(event.copy(eventId = "evt-duplicate")) }
+
+        assertEquals(IngressProcessingResult.Duplicate(event.notificationKey), duplicate)
+        repository.releaseSave.send(Unit)
+        assertTrue(first.await() is IngressProcessingResult.Processed)
+        assertEquals(1, repository.observeRecords().first().count { it.envelope.notificationKey == event.notificationKey })
+    }
+
+    @Test
+    fun `cancelled save releases the notification key`() = runTest {
+        val repository = BlockingNotificationRepository()
+        val processor = NotificationIngressProcessor(repository, rulesProvider = { listOf(promotionRule) })
+        val event = envelope()
+        val first = async { processor.process(event) }
+        assertEquals(event.notificationKey, repository.enteredSave.receive())
+        first.cancelAndJoin()
+
+        val retry = async { processor.process(event) }
+        assertEquals(event.notificationKey, withTimeout(1_000) { repository.enteredSave.receive() })
+        repository.releaseSave.send(Unit)
+
+        assertTrue(retry.await() is IngressProcessingResult.Processed)
+    }
+
+    @Test
     fun `failed save releases key so next callback can retry`() = runTest {
         val repository = FailOnceNotificationRepository()
         val processor = NotificationIngressProcessor(repository, rulesProvider = { listOf(promotionRule) })
@@ -208,7 +249,7 @@ class NotificationIngressProcessorTest {
         }
     }
 
-    private class BlockingNotificationRepository : NotificationRepository {
+    private class BlockingNotificationRepository(private val blockedKey: String? = null) : NotificationRepository {
         private val records = MutableStateFlow<List<NotificationRecord>>(emptyList())
         val enteredSave = Channel<String>(capacity = Channel.UNLIMITED)
         val releaseSave = Channel<Unit>(capacity = Channel.UNLIMITED)
@@ -219,8 +260,10 @@ class NotificationIngressProcessorTest {
             records.value.firstOrNull { it.envelope.eventId == eventId }
 
         override suspend fun save(record: NotificationRecord) {
-            enteredSave.send(record.envelope.notificationKey)
-            releaseSave.receive()
+            if (blockedKey == null || blockedKey == record.envelope.notificationKey) {
+                enteredSave.send(record.envelope.notificationKey)
+                releaseSave.receive()
+            }
             records.value = records.value + record
         }
 

@@ -6,16 +6,18 @@ import com.oneeone.intent.decision.LocalDecisionService
 import com.oneeone.intent.model.DecisionResult
 import com.oneeone.intent.model.NotificationEnvelope
 import com.oneeone.intent.model.Rule
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 真实通知进入本地决策链路的唯一入口。
  *
- * 同一 [NotificationEnvelope.notificationKey] 只处理一次：先查内存中的近期键，再查 Repository
- * 已保存记录，因此处理器或进程重建后仍能识别重复通知。互斥区只保护“检查并占用键”和缓存维护，
- * 不包住规则判断与仓储写入，不同通知可以并行处理。保存失败会撤销占用，使下一次回调可以重试。
+ * 同一 [NotificationEnvelope.notificationKey] 先占用处理权，再检查 Repository 已保存记录。
+ * 正在处理的键独立于有上限的近期缓存，其他通知完成时也不会淘汰它。不同键仍可并行判断和写入，
+ * 保存失败或取消时释放占用，使后续回调可以重试。
  */
 class NotificationIngressProcessor(
     private val notificationRepository: NotificationRepository,
@@ -25,6 +27,7 @@ class NotificationIngressProcessor(
 ) {
     private val mutex = Mutex()
     private val recentKeys = LinkedHashSet<String>()
+    private val inFlightKeys = mutableSetOf<String>()
 
     init {
         require(maxRecentKeys > 0) { "maxRecentKeys must be positive" }
@@ -32,41 +35,37 @@ class NotificationIngressProcessor(
 
     suspend fun process(envelope: NotificationEnvelope): IngressProcessingResult {
         val notificationKey = envelope.notificationKey
-        if (isAlreadyProcessed(notificationKey) || !reserve(notificationKey)) {
+        if (!reserve(notificationKey)) {
             return IngressProcessingResult.Duplicate(notificationKey)
         }
 
+        var persisted = false
         return try {
+            persisted = notificationRepository.observeRecords().first().any {
+                it.envelope.notificationKey == notificationKey
+            }
+            if (persisted) return IngressProcessingResult.Duplicate(notificationKey)
+
             val decision = decide(envelope, rulesProvider())
             val record = NotificationRecord(envelope, decision)
             notificationRepository.save(record)
-            mutex.withLock { trimRecentKeys() }
+            persisted = true
             IngressProcessingResult.Processed(record)
-        } catch (error: Throwable) {
-            mutex.withLock { recentKeys -= notificationKey }
-            throw error
-        }
-    }
-
-    private suspend fun isAlreadyProcessed(notificationKey: String): Boolean {
-        if (mutex.withLock { notificationKey in recentKeys }) return true
-
-        val persisted = notificationRepository.observeRecords().first().any {
-            it.envelope.notificationKey == notificationKey
-        }
-        if (persisted) {
-            mutex.withLock {
-                recentKeys += notificationKey
-                trimRecentKeys()
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    inFlightKeys -= notificationKey
+                    if (persisted) {
+                        recentKeys += notificationKey
+                        trimRecentKeys()
+                    }
+                }
             }
         }
-        return persisted
     }
 
     private suspend fun reserve(notificationKey: String): Boolean = mutex.withLock {
-        if (notificationKey in recentKeys) return@withLock false
-        recentKeys += notificationKey
-        true
+        notificationKey !in recentKeys && inFlightKeys.add(notificationKey)
     }
 
     private fun trimRecentKeys() {

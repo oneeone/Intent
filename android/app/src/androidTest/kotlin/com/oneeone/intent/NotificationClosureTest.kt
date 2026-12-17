@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.model.DecisionAction
@@ -33,6 +34,7 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 33)
 class NotificationClosureTest {
     @get:Rule
     val compose = createEmptyComposeRule()
@@ -316,7 +318,15 @@ class NotificationClosureTest {
         assertTrue(output, output.contains("posting:"))
     }
 
-    private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
-        instrumentation.uiAutomation.executeShellCommand(command),
-    ).bufferedReader().use { it.readText() }
+    private fun shell(command: String): String {
+        // UiAutomation does not parse shell quoting when passed a command directly.
+        val (stdout, stdin) = instrumentation.uiAutomation.executeShellCommandRw("sh")
+        ParcelFileDescriptor.AutoCloseInputStream(stdout).bufferedReader().use { input ->
+            ParcelFileDescriptor.AutoCloseOutputStream(stdin).bufferedWriter().use { output ->
+                output.write(command)
+                output.newLine()
+            }
+            return input.readText()
+        }
+    }
 }

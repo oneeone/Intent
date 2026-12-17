@@ -1,7 +1,9 @@
 package com.oneeone.intent
 
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -12,10 +14,12 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.Rule as NotificationRule
+import com.oneeone.intent.notification.NotificationAccessController
 import com.oneeone.intent.notification.NotificationEventBus
 import com.oneeone.intent.system.AndroidProxyAlertPublisher
 import com.oneeone.intent.system.DecisionExecutionResult
@@ -174,6 +178,110 @@ class NotificationClosureTest {
         }
     }
 
+    @Test
+    fun androidListenerServiceRebindsWithAccessStillGranted() {
+        val component = requireNotNull(ComponentName.unflattenFromString(listener))
+        val packages = context.packageManager
+        val previousState = packages.getComponentEnabledSetting(component)
+        val access = NotificationAccessController(context)
+        val nonce = UUID.randomUUID().toString().take(8)
+
+        withEnabledProtection {
+            try {
+                val before = "W3D1-$nonce-otp-before-service-stop"
+                post(before, "otp fixture")
+                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(before) }
+
+                packages.setComponentEnabledSetting(
+                    component, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP,
+                )
+                compose.waitUntil(timeoutMillis = 25_000) { !NotificationEventBus.connectionState.value }
+                waitForLabel("已自动暂停")
+                assertTrue("Listener access must survive the service stop", access.isAccessGranted())
+                assertTrue(prefs.getBoolean("protection", false))
+                val disconnected = "W3D1-$nonce-otp-during-service-stop"
+                post(disconnected, "otp fixture")
+
+                packages.setComponentEnabledSetting(component, previousState, PackageManager.DONT_KILL_APP)
+                access.requestReconnect()
+                compose.waitUntil(timeoutMillis = 25_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("降级运行")
+                val after = "W3D1-$nonce-otp-after-service-start"
+                post(after, "otp fixture")
+                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(after) }
+
+                assertEquals(DecisionExecutionStatus.PUBLISHED, storedExecution(after).second.status)
+                assertFalse(storedRecords().any { it.envelope.title == disconnected })
+            } finally {
+                packages.setComponentEnabledSetting(component, previousState, PackageManager.DONT_KILL_APP)
+            }
+        }
+    }
+
+    @Test
+    fun duplicateSystemNotificationKeepsOneRecordAndExecution() {
+        val nonce = UUID.randomUUID().toString().take(8)
+        withEnabledProtection {
+            val key = "W3D2-$nonce-otp-repeat"
+            post(key, "otp initial")
+            compose.waitUntil(timeoutMillis = 15_000) { completedExecution(key) }
+            val (eventId, execution) = storedExecution(key)
+            assertEquals(DecisionExecutionStatus.PUBLISHED, execution.status)
+            repeat(3) { index -> post(key, "otp update $index") }
+            val control = "W3D2-$nonce-otp-fresh"
+            post(control, "otp new notice after the updates")
+            compose.waitUntil(timeoutMillis = 15_000) { completedExecution(control) }
+
+            val repeatedRecord = storedRecords().single { key in it.envelope.notificationKey }
+            assertEquals(eventId, repeatedRecord.envelope.eventId)
+            assertEquals("otp initial", repeatedRecord.envelope.content)
+            assertEquals(execution, storedExecution(key).second)
+        }
+    }
+
+    @Test
+    fun missingSystemNotificationFieldsUseProtectionAndKeepListenerRunning() {
+        val nonce = UUID.randomUUID().toString().take(8)
+        withEnabledProtection {
+            val noFields = "W3D2-$nonce-empty"
+            post(noFields, text = "", title = "")
+            compose.waitUntil(timeoutMillis = 15_000) {
+                storedRecords().any { noFields in it.envelope.notificationKey }
+            }
+            val missingRecord = storedRecords().single { noFields in it.envelope.notificationKey }
+            assertEquals("", missingRecord.envelope.title)
+            assertEquals("", missingRecord.envelope.content)
+            assertEquals(DecisionAction.PROTECT, missingRecord.decision.action)
+            assertEquals(DecisionSource.SAFETY_POLICY, missingRecord.decision.source)
+            assertEquals("FIELDS_MISSING_PROTECTED", missingRecord.decision.reasonCode)
+
+            val control = "W3D2-$nonce-otp-control"
+            post(control, "otp new notice after the blank one")
+            compose.waitUntil(timeoutMillis = 15_000) { completedExecution(control) }
+            assertEquals(DecisionExecutionStatus.PUBLISHED, storedExecution(control).second.status)
+        }
+    }
+
+    private fun withEnabledProtection(test: () -> Unit) {
+        assertTrue(prefs.edit().clear()
+            .putBoolean("onboarded", true)
+            .putBoolean("store_guest_cleared", true)
+            .commit())
+        shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        shell("cmd notification allow_listener $listener")
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("已暂停")
+                enableProtection()
+                test()
+            }
+        } finally {
+            notifications.cancelAll()
+            shell("cmd notification disallow_listener $listener")
+        }
+    }
+
     private fun enableProtection() {
         compose.onNodeWithText("开启保护").performClick()
         waitForLabel("降级运行")
@@ -200,8 +308,11 @@ class NotificationClosureTest {
         return eventId to execution
     }
 
-    private fun post(tag: String, text: String) {
-        val output = shell("cmd notification post -t $tag $tag '$text'")
+    private fun storedRecords(): List<NotificationRecord> =
+        LocalStore.decodeRecords(prefs.getString("store_guest_records", "[]").orEmpty())
+
+    private fun post(tag: String, text: String, title: String = tag) {
+        val output = shell("cmd notification post -t '$title' $tag '$text'")
         assertTrue(output, output.contains("posting:"))
     }
 

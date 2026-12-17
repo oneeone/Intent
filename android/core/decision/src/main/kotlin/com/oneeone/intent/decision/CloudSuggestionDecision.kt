@@ -1,28 +1,13 @@
 package com.oneeone.intent.decision
 
-import com.oneeone.intent.model.ConfidenceLevel
-import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.CloudSuggestion
 import com.oneeone.intent.model.DecisionResult
 import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.NotificationEnvelope
-import com.oneeone.intent.model.RiskLevel
 import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleDraft
 import com.oneeone.intent.safety.RiskGuard
-
-/**
- * 云端分类建议，字段与 D 的 classify 响应一一对应。
- *
- * 建议本身不携带 eventId：它描述的是「这类通知该怎么处理」的判断，最终挂到哪条事件上由本地决定。
- */
-data class CloudSuggestion(
-    val category: NotificationCategory,
-    val risk: RiskLevel,
-    val confidence: ConfidenceLevel,
-    val suggestedAction: DecisionAction,
-    val reasonCode: String,
-)
 
 /**
  * 云端建议进入本地裁决的入口。
@@ -31,7 +16,12 @@ data class CloudSuggestion(
  * 且候选仍要过 [RiskGuard]。云端失败（[suggestion] 为 null）时维持本地默认保护，
  * 不改变 [LocalDecisionService] 给出的任何结论。
  *
- * 本地裁决那一层已经过了一次安全层，这里只对云端候选再套一次，不会重复改写本地结果。
+ * `RiskGuard` 只读通知本身的分类与敏感信号，不看云端建议；所以云端说「这是验证码/金融」时
+ * 这里要把两端的保护信号合并后交给安全层，否则云端给个 ARCHIVE 就能绕过本地保护。
+ * 合并按本地保护优先级：任一端是 OTP 就按 OTP，否则任一端是 FINANCE 就按 FINANCE。
+ *
+ * [cloudLatencyMillis] 是云端 classify 的耗时，由调用方传入；本地这条链不填耗时，
+ * 不能再拿本地结果的值顶，否则云端候选落库后耗时永远是 0。
  */
 class CloudSuggestionDecision(
     private val localDecision: LocalDecisionService = LocalDecisionService(),
@@ -42,6 +32,7 @@ class CloudSuggestionDecision(
         envelope: NotificationEnvelope,
         rules: List<Rule>,
         suggestion: CloudSuggestion?,
+        cloudLatencyMillis: Long = 0,
     ): DecisionResult {
         val local = localDecision.decide(envelope, rules)
         if (local.source == DecisionSource.LOCAL_RULE || suggestion == null) {
@@ -56,9 +47,29 @@ class CloudSuggestionDecision(
             confidence = suggestion.confidence,
             reasonCode = suggestion.reasonCode,
             decidedAtEpochMillis = clock(),
-            latencyMillis = local.latencyMillis,
+            latencyMillis = cloudLatencyMillis,
         )
-        return riskGuard.apply(envelope, candidate)
+        return riskGuard.apply(envelope.withSuggestionProtection(suggestion), candidate)
+    }
+
+    /**
+     * 把云端建议里的保护分类并进通知副本，供 `RiskGuard` 读取。
+     *
+     * 本地分类是 OTP/FINANCE 时保留本地；本地不是、云端是时按云端的来；
+     * 两端都给保护时按 `RiskGuard` 的检查顺序（OTP 先于 FINANCE）。
+     * 本地通知对象本身不改，只有这一次安全层判定看合并后的副本。
+     */
+    private fun NotificationEnvelope.withSuggestionProtection(
+        suggestion: CloudSuggestion,
+    ): NotificationEnvelope {
+        val cloud = suggestion.category
+        if (cloud != NotificationCategory.OTP && cloud != NotificationCategory.FINANCE) return this
+        val merged = when {
+            categoryHint == NotificationCategory.OTP || cloud == NotificationCategory.OTP -> NotificationCategory.OTP
+            categoryHint == NotificationCategory.FINANCE || cloud == NotificationCategory.FINANCE -> NotificationCategory.FINANCE
+            else -> return this
+        }
+        return if (merged == categoryHint) this else copy(categoryHint = merged)
     }
 }
 

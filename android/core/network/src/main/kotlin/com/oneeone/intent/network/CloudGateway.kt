@@ -1,6 +1,6 @@
 package com.oneeone.intent.network
 
-import com.oneeone.intent.decision.CloudSuggestion
+import com.oneeone.intent.model.CloudSuggestion
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.NotificationCategory

@@ -1,5 +1,6 @@
 package com.oneeone.intent.decision
 
+import com.oneeone.intent.model.CloudSuggestion
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionSource
@@ -191,5 +192,81 @@ class CloudSuggestionDecisionTest {
         assertThrows(IllegalArgumentException::class.java) {
             RuleDraftAssembler.assemble(draft, id = "local-rule-2")
         }
+    }
+
+    @Test
+    fun `cloud finance category protects even when the envelope says unknown`() {
+        // D 提的反例：envelope 无敏感标记、categoryHint UNKNOWN、无规则命中，
+        // 云端给 FINANCE + LOW 风险 + HIGH 置信度 + ARCHIVE，不能落到 ARCHIVE
+        val result = service.decide(
+            envelope(category = NotificationCategory.UNKNOWN, signals = emptySet()),
+            emptyList(),
+            suggestion(
+                action = DecisionAction.ARCHIVE,
+                risk = RiskLevel.LOW,
+                confidence = ConfidenceLevel.HIGH,
+                reasonCode = "FINANCE_PROTECTED",
+                category = NotificationCategory.FINANCE,
+            ),
+        )
+
+        assertEquals(DecisionAction.PROTECT, result.action)
+        assertEquals(DecisionSource.SAFETY_POLICY, result.source)
+        assertEquals("FINANCE_PROTECTED", result.reasonCode)
+    }
+
+    @Test
+    fun `cloud otp category protects even when the envelope says unknown`() {
+        val result = service.decide(
+            envelope(category = NotificationCategory.UNKNOWN, signals = emptySet()),
+            emptyList(),
+            suggestion(
+                action = DecisionAction.ARCHIVE,
+                risk = RiskLevel.LOW,
+                confidence = ConfidenceLevel.HIGH,
+                reasonCode = "OTP_PROTECTED",
+                category = NotificationCategory.OTP,
+            ),
+        )
+
+        assertEquals(DecisionAction.PROTECT, result.action)
+        assertEquals(DecisionSource.SAFETY_POLICY, result.source)
+        assertEquals("OTP_PROTECTED", result.reasonCode)
+    }
+
+    @Test
+    fun `otp protection takes precedence over finance when both sides are protective`() {
+        val result = service.decide(
+            envelope(category = NotificationCategory.FINANCE),
+            emptyList(),
+            suggestion(
+                action = DecisionAction.ARCHIVE,
+                reasonCode = "OTP_PROTECTED",
+                category = NotificationCategory.OTP,
+            ),
+        )
+
+        assertEquals(DecisionAction.PROTECT, result.action)
+        assertEquals("OTP_PROTECTED", result.reasonCode)
+    }
+
+    @Test
+    fun `cloud latency is carried into the decision result`() {
+        val result = service.decide(
+            envelope(),
+            emptyList(),
+            suggestion(),
+            cloudLatencyMillis = 37,
+        )
+
+        assertEquals(37, result.latencyMillis)
+    }
+
+    @Test
+    fun `cloud failure keeps the local latency untouched`() {
+        val result = service.decide(envelope(), emptyList(), suggestion = null, cloudLatencyMillis = 37)
+
+        assertEquals(DecisionAction.PROTECT, result.action)
+        assertEquals(0, result.latencyMillis)
     }
 }

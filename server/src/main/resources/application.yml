@@ -28,17 +28,20 @@ intent:
   mock-mode: ${INTENT_MOCK_MODE:true}
   model-timeout-ms: ${INTENT_MODEL_TIMEOUT_MS:1500}
 
+# 基础配置不提供 JWT 密钥与演示账号：未显式配置时启动失败（fail closed），
+# 避免任何部署漏配环境变量就使用公开占位密钥或 admin/admin123 之类的演示账号。
+# 本地开发请启用 dev profile（application-dev.yml），生产请启用 prod profile（application-prod.yml）。
 app:
   jwt:
-    secret: ${JWT_SECRET:change-me-this-is-a-development-only-secret-key-please-rotate-123456}
+    secret: ${JWT_SECRET:}
     expiration-ms: ${JWT_EXPIRATION_MS:3600000}
   bootstrap:
     admin:
-      username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
-      password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}
+      username: ${BOOTSTRAP_ADMIN_USERNAME:}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
     demo:
-      username: ${BOOTSTRAP_DEMO_USERNAME:user}
-      password: ${BOOTSTRAP_DEMO_PASSWORD:user123}
+      username: ${BOOTSTRAP_DEMO_USERNAME:}
+      password: ${BOOTSTRAP_DEMO_PASSWORD:}
 
 logging:
   pattern:

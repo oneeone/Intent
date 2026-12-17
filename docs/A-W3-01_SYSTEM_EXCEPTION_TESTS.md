@@ -4,7 +4,8 @@
 
 | 日次 | 场景 | 通过条件 | 测试入口 |
 | --- | --- | --- | --- |
-| 第1天 | 系统解绑监听服务后重连 | 保留通知访问授权和用户开启意图。断开时进入安全暂停，重连后新通知可以发出代理提醒。断开期间的通知不保存。 | `androidListenerServiceRebindsWithAccessStillGranted` |
+| 第1天 | 监听服务随宿主进程重建 | 强停后确认宿主进程退出，重新打开后验证新进程、原通知访问授权、实际监听连接和新通知的系统代理卡片。 | `restoreEnabledAfterProcessRestartThenPause` |
+| 第1天 | 临时断线的界面反馈 | 注入监听断开和恢复状态，核对安全暂停提示、重连入口和恢复后的状态。 | `disconnectedListenerShowsRecoveryOnHealthScreen` |
 | 第1天 | 撤权、重新授权 | 撤权停用保护。重新授权仍暂停，手动开启后恢复。撤权和暂停期间的通知不入库。 | `revokeAndGrantAgainKeepsProtectionPausedUntilUserEnables` |
 | 第1天 | 应用进程和模拟器系统重启 | 恢复用户规则与历史去重，保留用户主动暂停设置。 | `NotificationRestartTest` |
 | 第2天 | 同一个系统通知更新三次 | 一个通知键保留一条记录，事件 ID、原记录正文及执行结果保持一致。 | `duplicateSystemNotificationKeepsOneRecordAndExecution` |

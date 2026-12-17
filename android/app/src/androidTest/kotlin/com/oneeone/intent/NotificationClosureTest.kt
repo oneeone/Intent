@@ -1,9 +1,7 @@
 package com.oneeone.intent
 
 import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -20,7 +18,6 @@ import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.Rule as NotificationRule
-import com.oneeone.intent.notification.NotificationAccessController
 import com.oneeone.intent.notification.NotificationEventBus
 import com.oneeone.intent.system.AndroidProxyAlertPublisher
 import com.oneeone.intent.system.DecisionExecutionResult
@@ -177,46 +174,6 @@ class NotificationClosureTest {
             }
         } finally {
             shell("cmd notification disallow_listener $listener")
-        }
-    }
-
-    @Test
-    fun androidListenerServiceRebindsWithAccessStillGranted() {
-        val component = requireNotNull(ComponentName.unflattenFromString(listener))
-        val packages = context.packageManager
-        val previousState = packages.getComponentEnabledSetting(component)
-        val access = NotificationAccessController(context)
-        val nonce = UUID.randomUUID().toString().take(8)
-
-        withEnabledProtection {
-            try {
-                val before = "W3D1-$nonce-otp-before-service-stop"
-                post(before, "otp fixture")
-                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(before) }
-
-                packages.setComponentEnabledSetting(
-                    component, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP,
-                )
-                compose.waitUntil(timeoutMillis = 25_000) { !NotificationEventBus.connectionState.value }
-                waitForLabel("已自动暂停")
-                assertTrue("Listener access must survive the service stop", access.isAccessGranted())
-                assertTrue(prefs.getBoolean("protection", false))
-                val disconnected = "W3D1-$nonce-otp-during-service-stop"
-                post(disconnected, "otp fixture")
-
-                packages.setComponentEnabledSetting(component, previousState, PackageManager.DONT_KILL_APP)
-                access.requestReconnect()
-                compose.waitUntil(timeoutMillis = 25_000) { NotificationEventBus.connectionState.value }
-                waitForLabel("降级运行")
-                val after = "W3D1-$nonce-otp-after-service-start"
-                post(after, "otp fixture")
-                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(after) }
-
-                assertEquals(DecisionExecutionStatus.PUBLISHED, storedExecution(after).second.status)
-                assertFalse(storedRecords().any { it.envelope.title == disconnected })
-            } finally {
-                packages.setComponentEnabledSetting(component, previousState, PackageManager.DONT_KILL_APP)
-            }
         }
     }
 

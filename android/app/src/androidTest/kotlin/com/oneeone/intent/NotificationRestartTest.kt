@@ -1,5 +1,6 @@
 package com.oneeone.intent
 
+import android.app.NotificationManager
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.os.Process
@@ -14,7 +15,9 @@ import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.Rule as NotificationRule
+import com.oneeone.intent.notification.NotificationAccessController
 import com.oneeone.intent.notification.NotificationEventBus
+import com.oneeone.intent.system.AndroidProxyAlertPublisher
 import com.oneeone.intent.system.DecisionExecutionStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,15 +73,30 @@ class NotificationRestartTest {
         assertNotEquals(checkpoints.getInt("seed_pid", -1), Process.myPid())
         val originalEventId = checkNotNull(checkpoints.getString("first_event_id", null))
         assertTrue(prefs.getBoolean("protection", false))
+        val access = NotificationAccessController(context)
+        assertTrue("Listener permission must survive the process restart", access.isAccessGranted())
 
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForListener()
+            assertTrue("Android must reconnect the restarted listener", access.currentStatus().ready)
             waitForLabel("降级运行")
             assertArchive(FIRST_TITLE)
             post(FIRST_TITLE, "promotion fixture updated")
             post(SECOND_TITLE, "promotion fixture")
             assertArchive(SECOND_TITLE)
             assertEquals(originalEventId, eventId(FIRST_TITLE))
+
+            val otp = "W3D1-otp-after-listener-restart"
+            post(otp, "otp fixture")
+            compose.waitUntil(timeoutMillis = 20_000) {
+                eventId(otp)?.let { executions()[it]?.status } == DecisionExecutionStatus.PUBLISHED
+            }
+            val reminderTag = checkNotNull(eventId(otp))
+            val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
+            assertTrue(notifications.activeNotifications.any {
+                it.tag == reminderTag && it.notification.channelId == AndroidProxyAlertPublisher.CHANNEL_ID
+            })
+
             compose.onNodeWithText("关闭保护").performClick()
             waitForLabel("已暂停")
             assertFalse(prefs.getBoolean("protection", true))

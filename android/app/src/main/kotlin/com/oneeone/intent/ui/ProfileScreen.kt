@@ -110,8 +110,9 @@ fun ProfileScreen(
                 avatarImagePath = avatarImagePath,
                 ruleCount = ruleCount,
                 todayNotificationCount = todayNotificationCount,
-                onAvatarClick = { showAvatarPicker = true },
-                onNameClick = { showRename = true },
+                // 名字和头像挂在账号上：没登录就别开编辑弹窗，直接带去登录页
+                onAvatarClick = { if (phone == null) onOpenLogin() else showAvatarPicker = true },
+                onNameClick = { if (phone == null) onOpenLogin() else showRename = true },
                 onLoginClick = onOpenLogin,
                 onOpenRules = onOpenRules,
                 onOpenInbox = onOpenInbox,

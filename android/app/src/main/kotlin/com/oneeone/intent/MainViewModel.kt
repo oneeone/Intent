@@ -38,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -124,6 +125,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
+    // 登录页上的两条即时反馈：验证码有没有真的发出去、提交后云端怎么说
+    private val _codeRequest = MutableStateFlow(CodeRequestState())
+    val codeRequest: StateFlow<CodeRequestState> = _codeRequest.asStateFlow()
+    private val _loginError = MutableStateFlow<String?>(null)
+    val loginError: StateFlow<String?> = _loginError.asStateFlow()
+
     private val _draft = MutableStateFlow<RuleDraft?>(null)
     val draft = _draft.asStateFlow()
 
@@ -732,6 +739,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("phone", normalized).apply()
     }
 
+    /** 点「获取验证码」：先让服务端下发，真的发出去了才开始倒计时。 */
+    fun requestLoginCode(phoneNumber: String) {
+        val phone = phoneNumber.trim()
+        if (!phone.matches(PHONE_PATTERN)) {
+            _codeRequest.value = CodeRequestState(error = "手机号得是 11 位")
+            return
+        }
+        _codeRequest.value = CodeRequestState(sending = true)
+        viewModelScope.launch {
+            _codeRequest.value = when (val result = cloudGateway.requestLoginCode(phone)) {
+                is CloudResult.Success -> CodeRequestState(sent = true)
+                is CloudResult.Failure -> CodeRequestState(error = loginCodeFailureMessage(result.code))
+            }
+        }
+    }
+
+    /** 提交验证码：云端校验通过才算登录；错了就留在登录页，不再无条件放行。 */
+    fun submitLoginCode(phoneNumber: String, code: String) {
+        val phone = phoneNumber.trim()
+        val value = code.trim()
+        if (!phone.matches(PHONE_PATTERN)) {
+            _loginError.value = "手机号得是 11 位"
+            return
+        }
+        if (!value.matches(CODE_PATTERN)) {
+            _loginError.value = "验证码是 6 位数字"
+            return
+        }
+        viewModelScope.launch {
+            when (val result = cloudGateway.loginWithCode(phone, value)) {
+                is CloudResult.Success -> {
+                    _loginError.value = null
+                    _codeRequest.value = CodeRequestState()
+                    loginWithPhone(phone)
+                }
+                is CloudResult.Failure -> _loginError.value = loginCodeFailureMessage(result.code)
+            }
+        }
+    }
+
+    /** 离开登录页时把发送态和报错清掉，下次进来是干净的。 */
+    fun clearLoginFeedback() {
+        _codeRequest.value = CodeRequestState()
+        _loginError.value = null
+    }
+
+    /** 用户重新输入就把上次的报错清掉，别让红字一直挂着。 */
+    fun clearLoginError() {
+        _loginError.value = null
+    }
+
     private fun storeKey(field: String, id: String = identity): String = "store_${id}_$field"
 
     /** 把当前身份下的完成状态和纠错记录存进它自己的格子；记录和规则在各自的库里，不用再抄一份。 */
@@ -813,10 +871,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editor.apply()
     }
 
-    /** 登录后取回这个账号自己的名字和头像；第一次登录就沿用当前这份。 */
+    /** 登录后取回这个账号自己的名字和头像；没登录过就还是默认那位。 */
     private fun restoreProfile(id: String) {
         val savedName = prefs.getString(storeKey("nickname", id), null)?.takeIf { it.isNotBlank() }
-            ?: _nickname.value?.takeIf { it.isNotBlank() }
             ?: "Intent 用户"
         val savedAvatar = prefs.getInt(storeKey("avatar", id), _avatar.value)
         val savedPath = prefs.getString(storeKey("avatar_path", id), null)
@@ -850,13 +907,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateAvatar(index: Int) {
+        // 名字和头像挂在账号上，没登录就没地方存，界面会先把人送去登录页
+        if (_phone.value == null) return
         _avatar.value = index
         _avatarImagePath.value = null
-        prefs.edit().putInt("avatar", index).remove("avatar_path").apply()
+        prefs.edit()
+            .putInt("avatar", index).remove("avatar_path")
+            .putInt(storeKey("avatar"), index).remove(storeKey("avatar_path"))
+            .apply()
     }
 
     /** 从相册选一张图，裁成正方形存到本机，之后一直用这张。 */
     fun setAvatarFromGallery(uri: Uri) {
+        if (_phone.value == null) return
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -885,15 +948,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (saved != null) {
                 _avatarImagePath.value = saved
-                prefs.edit().putString("avatar_path", saved).apply()
+                prefs.edit()
+                    .putString("avatar_path", saved)
+                    .putString(storeKey("avatar_path"), saved)
+                    .apply()
             }
         }
     }
 
     fun rename(newName: String) {
+        // 同上：名称属于账号，未登录的本地身份不提供改名
+        if (_phone.value == null) return
         val value = newName.trim().ifBlank { "Intent 用户" }
         _nickname.value = value
-        prefs.edit().putString("nickname", value).apply()
+        prefs.edit().putString("nickname", value).putString(storeKey("nickname"), value).apply()
     }
 
     fun setDailyDigest(enabled: Boolean) {
@@ -1033,4 +1101,24 @@ internal fun compileFailureMessage(code: String): String = when (code) {
     "MODEL_OUTPUT_INVALID" -> "云端这次没生成可用的草稿，再试一次"
     "INTERNAL_ERROR" -> "云端出错了，稍后再试"
     else -> "草稿生成失败：$code"
+}
+
+private val PHONE_PATTERN = Regex("^1\\d{10}$")
+private val CODE_PATTERN = Regex("^\\d{6}$")
+
+/** 登录页的验证码发送状态：正在发、发出去了、或者发失败的原因。 */
+data class CodeRequestState(
+    val sending: Boolean = false,
+    val sent: Boolean = false,
+    val error: String? = null,
+)
+
+/** 验证码链路的失败原因：错误码由服务端给，这里只负责说人话。 */
+internal fun loginCodeFailureMessage(code: String): String = when (code) {
+    "CODE_INVALID" -> "验证码不对，或者已经过期了"
+    "CODE_EXPIRED" -> "验证码过期了，重新获取一条"
+    "PHONE_INVALID" -> "这个手机号看起来不对"
+    "RATE_LIMITED" -> "发得太频繁了，过一会儿再试"
+    "NETWORK_UNAVAILABLE", "MODEL_TIMEOUT", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR" -> "连不上云端，检查一下网络再试"
+    else -> "登录没成功，再试一次"
 }

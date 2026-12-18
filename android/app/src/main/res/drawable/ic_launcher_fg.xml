@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动图标前景：白色盾牌（守住通知）+ 中央星芒（Intent 的智能），都在 66dp 安全区内 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,27 L73,34 L73,52 C73,64 64,73 54,78 C44,73 35,64 35,52 L35,34 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M54,39 Q56.5,49.5 67,52 Q56.5,54.5 54,65 Q51.5,54.5 41,52 Q51.5,49.5 54,39 Z"
+        android:fillColor="#FF4A5BC4" />
+</vector>

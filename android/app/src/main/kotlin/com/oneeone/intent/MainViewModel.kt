@@ -130,8 +130,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _compiling = MutableStateFlow(false)
     val compiling = _compiling.asStateFlow()
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message = _message.asStateFlow()
+    /** 草稿生成的失败：给用户看的文案 + 是否值得重试。null 表示没有失败。 */
+    private val _compileFailure = MutableStateFlow<CompileFailure?>(null)
+    val compileFailure = _compileFailure.asStateFlow()
+
+    data class CompileFailure(val message: String, val retryable: Boolean)
 
     /** 登录态：null 表示未登录。仅本地演示，不接入真实账号体系。 */
     private val _nickname = MutableStateFlow(prefs.getString("nickname", null))
@@ -380,11 +383,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun proposeRule(text: String) {
         if (text.isBlank()) {
-            _message.value = "先描述一下你希望怎么处理通知"
+            _compileFailure.value = CompileFailure("先描述一下你希望怎么处理通知", retryable = false)
             return
         }
         viewModelScope.launch {
             _compiling.value = true
+            _compileFailure.value = null
             when (val result = cloudGateway.compileRule(text)) {
                 is CloudResult.Success -> {
                     // 从 AI 页来的草稿，名字先用用户原话，确认页还能改
@@ -393,9 +397,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         result.value
                     }
-                    _message.value = null
                 }
-                is CloudResult.Failure -> _message.value = "草稿生成失败：${result.code}"
+                // 失败原因照契约里的 recoverable 分：可恢复的给重试，不可恢复的让人换说法
+                is CloudResult.Failure -> _compileFailure.value = CompileFailure(
+                    message = compileFailureMessage(result.code),
+                    retryable = result.recoverable,
+                )
             }
             _compiling.value = false
         }
@@ -638,10 +645,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .putBoolean(storeKey("cleared"), true)
                 .apply()
         }
-    }
-
-    fun consumeMessage() {
-        _message.value = null
     }
 
     /** 云端 AI 分类开关：关掉之后疑难通知只在本机判，正文不离开设备。 */
@@ -1013,3 +1016,21 @@ internal suspend fun resolveRuleNameAtDecision(
     decidedAtEpochMillis: Long,
     currentName: String?,
 ): String? = snapshots.latestSnapshotBefore(ruleId, decidedAtEpochMillis)?.rule?.name ?: currentName
+/**
+ * 云端失败码到用户能读懂的一句话。
+ *
+ * 文案按「用户下一步能做什么」分，不按服务端错误分类分：能重试的说重试，登不上的说重新登录，
+ * 读不懂的让他换个说法。未知码原样带出来，便于对着契约排查。
+ */
+internal fun compileFailureMessage(code: String): String = when (code) {
+    "UNAUTHORIZED", "AUTH_REQUIRED", "TOKEN_EXPIRED" -> "登录状态失效了，重新登录后再试"
+    "TIMEOUT", "MODEL_TIMEOUT", "NETWORK_ERROR", "UNAVAILABLE", "SERVICE_UNAVAILABLE" -> "连不上云端，检查网络后重试"
+    "RATE_LIMITED" -> "请求太频繁，等一会儿再试"
+    "BAD_REQUEST", "VALIDATION_ERROR", "INVALID_TEXT", "SCHEMA_INVALID" -> "这句话没读懂，换个说法试试"
+    "SCHEMA_UNSUPPORTED" -> "和服务端的版本对不上，更新应用后再试"
+    "REDACTION_REQUIRED" -> "这段描述里有不方便上传的内容，换个说法试试"
+    "CONTENT_TOO_LARGE" -> "这段话太长了，精简一下再试"
+    "MODEL_OUTPUT_INVALID" -> "云端这次没生成可用的草稿，再试一次"
+    "INTERNAL_ERROR" -> "云端出错了，稍后再试"
+    else -> "草稿生成失败：$code"
+}

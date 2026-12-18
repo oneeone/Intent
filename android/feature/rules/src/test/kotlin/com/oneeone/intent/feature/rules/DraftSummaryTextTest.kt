@@ -1,6 +1,7 @@
 package com.oneeone.intent.feature.rules
 
 import com.oneeone.intent.model.DayOfWeek
+import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.RuleExceptions
 import com.oneeone.intent.model.TimeWindow
@@ -100,6 +101,38 @@ class DraftSummaryTextTest {
         assertEquals(
             "排除 2 个应用；排除关键词 验证码、取件码；排除 1 个分类",
             exceptionsSummary(exceptions),
+        )
+    }
+
+    @Test
+    fun `规则解释串起应用条件处理方式和时段`() {
+        val text = ruleExplanation(
+            keywords = listOf("取件码"),
+            categories = emptySet(),
+            packageNames = listOf("com.taobao.taobao"),
+            window = TimeWindow(startMinute = 8 * 60, endMinute = 22 * 60),
+            exceptions = RuleExceptions(),
+            action = DecisionAction.ARCHIVE,
+        )
+        assertEquals(
+            "选中的 1 个应用，收到含「取件码」的通知时收进收纳箱、不打扰你。生效时段 每天 08:00-22:00。",
+            text,
+        )
+    }
+
+    @Test
+    fun `规则解释没有时段时按全天说`() {
+        val text = ruleExplanation(
+            keywords = emptyList(),
+            categories = setOf(NotificationCategory.PROMOTION),
+            packageNames = emptyList(),
+            window = null,
+            exceptions = RuleExceptions(keywords = setOf("验证码")),
+            action = DecisionAction.PROTECT,
+        )
+        assertEquals(
+            "所有应用，收到促销类通知时直接放行、照常提醒你。生效时段 全天；排除关键词 验证码 的除外。",
+            text,
         )
     }
 }

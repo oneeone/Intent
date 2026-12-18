@@ -273,6 +273,25 @@ private fun StepTwo(
     Text("确认草稿", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
     Spacer(Modifier.height(6.dp))
     Text("规则必须经你确认后才会保存", fontSize = 13.sp, color = TextSecondary)
+    Spacer(Modifier.height(10.dp))
+    // 一句话先讲清这条规则会怎么干活，下面的字段都是给这句话改条件用的
+    Text(
+        text = ruleExplanation(
+            keywords = keywords,
+            categories = selectedCategories,
+            packageNames = packages,
+            window = timeWindow,
+            exceptions = draft.exceptions,
+            action = selectedAction,
+        ),
+        fontSize = 13.sp,
+        lineHeight = 20.sp,
+        color = TextPrimary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BrandIndigo.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    )
     Spacer(Modifier.height(16.dp))
 
     Column(
@@ -780,6 +799,40 @@ internal fun exceptionsSummary(exceptions: RuleExceptions): String = buildList {
     if (exceptions.categories.isNotEmpty()) add("排除 ${exceptions.categories.size} 个分类")
     if (exceptions.titleKeywords.isNotEmpty()) add("排除标题 ${exceptions.titleKeywords.joinToString("、")}")
 }.joinToString("；")
+
+/**
+ * 把确认页上的当前草稿翻成一句人话：管哪些应用、什么条件、怎么处理、什么时候生效。
+ * 字段一改这句就跟着变，用户不用自己在脑子里拼一遍。
+ */
+internal fun ruleExplanation(
+    keywords: Collection<String>,
+    categories: Set<NotificationCategory>,
+    packageNames: Collection<String>,
+    window: TimeWindow?,
+    exceptions: RuleExceptions,
+    action: DecisionAction,
+): String {
+    val scope = if (packageNames.isEmpty()) "所有应用" else "选中的 ${packageNames.size} 个应用"
+    val trigger = when {
+        keywords.isNotEmpty() -> "收到含「${keywords.joinToString("、")}」的通知"
+        categories.isNotEmpty() -> "收到${categories.joinToString("、") { categoryName(it) }}类通知"
+        else -> "收到通知"
+    }
+    val handling = when (action) {
+        DecisionAction.PROTECT -> "直接放行、照常提醒你"
+        DecisionAction.ALERT -> "提醒你看一眼"
+        DecisionAction.SILENCE -> "静默处理、不打扰你"
+        DecisionAction.ARCHIVE -> "收进收纳箱、不打扰你"
+        DecisionAction.DEFER -> "先攒着、稍后一起给你"
+    }
+    return buildString {
+        append("$scope，${trigger}时$handling。")
+        append("生效时段 ${window?.let { timeWindowSummary(it) } ?: "全天"}")
+        val exceptionsText = exceptionsSummary(exceptions)
+        if (exceptionsText.isNotEmpty()) append("；$exceptionsText 的除外")
+        append("。")
+    }
+}
 
 private fun categoryName(category: NotificationCategory): String = when (category) {
     NotificationCategory.OTP -> "验证码"

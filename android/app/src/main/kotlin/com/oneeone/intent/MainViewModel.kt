@@ -107,6 +107,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _dataError = MutableStateFlow<AppError?>(null)
     val dataError = _dataError.asStateFlow()
 
+    /** 恢复演示数据的一次性结果提示；页面弹完调 [clearDemoResetMessage]。 */
+    private val _demoResetMessage = MutableStateFlow<String?>(null)
+    val demoResetMessage = _demoResetMessage.asStateFlow()
+
+    fun clearDemoResetMessage() {
+        _demoResetMessage.value = null
+    }
+
     private val repositories = MutableStateFlow(openRepositories("guest"))
     private val notificationRepository: NotificationRepository get() = repositories.value.notifications
     private val ruleRepository: RuleRepository get() = repositories.value.rules
@@ -788,6 +796,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .putStringSet("ai_corrections", emptySet())
                 .putStringSet("corrected_ids", emptySet())
                 .apply()
+        }
+    }
+
+    /**
+     * 设置页的「恢复演示数据」：把当前账号换回刚安装时的样子。
+     *
+     * 规则、通知、完成态、纠错全部重来，播种标记重置；账号和登录状态不动。
+     * 演示前点一次就能回到同一条起跑线，不用卸载重装。
+     */
+    fun restoreDemoData() {
+        viewModelScope.launch {
+            val id = identity
+            val done = runCatching {
+                val stores = repositories.value
+                stores.notifications.clear()
+                stores.rules.observeRules().first().forEach { stores.rules.delete(it.id) }
+                seedRules.forEach { stores.rules.save(it) }
+                buildInitialRecords().forEach { stores.notifications.save(it) }
+                completedAt.value = emptyMap()
+                _corrections.value = emptyList()
+                prefs.edit()
+                    .putString(storeKey("completed", id), LocalStore.encodeCompleted(emptyMap()))
+                    .putString(storeKey("corrections", id), LocalStore.encodeCorrections(emptyList()))
+                    .putBoolean(storeKey("seeded", id), true)
+                    .putBoolean(storeKey("cleared", id), false)
+                    .putStringSet("ai_corrections", emptySet())
+                    .putStringSet("corrected_ids", emptySet())
+                    .apply()
+            }
+            _demoResetMessage.value = done.fold(
+                onSuccess = { "演示数据已恢复" },
+                onFailure = { "恢复失败，请检查本机存储后再试" },
+            )
         }
     }
 

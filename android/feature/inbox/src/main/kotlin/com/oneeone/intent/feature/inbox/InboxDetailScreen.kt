@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.model.DecisionAction
+import com.oneeone.intent.model.DecisionSource
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -271,6 +272,18 @@ fun InboxDetailScreen(
                     )
                 }
                 if (reasonOpen) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = explanationSentence(
+                            app = appLabel(envelope.packageName),
+                            ruleName = ruleName,
+                            action = decision.action,
+                            source = decision.source,
+                        ),
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        color = TextPrimary,
+                    )
                     Spacer(Modifier.height(12.dp))
                     DetailRow(
                         label = "命中规则",
@@ -569,6 +582,35 @@ private fun conclusionText(action: DecisionAction): String = when (action) {
     DecisionAction.SILENCE -> "不重要，已静默，没打扰你"
     DecisionAction.ARCHIVE -> "已收进收纳箱，随时能翻到"
     DecisionAction.DEFER -> "先攒着，稍后一起给你"
+}
+
+/**
+ * 一句话讲清这条为什么这么处理：谁来的、依据哪条规则、最后去了哪。
+ * 详情页展开「处理原因」时先给这句，再往下才是逐项条件。
+ *
+ * 命中规则但结果被 [DecisionSource.SAFETY_POLICY] 接管时（例如验证码被安全层抬成保护），
+ * 不能再把原因归到规则上，要写明是安全保护接管的。
+ */
+private fun explanationSentence(
+    app: String,
+    ruleName: String?,
+    action: DecisionAction,
+    source: DecisionSource,
+): String {
+    val handling = when (action) {
+        DecisionAction.PROTECT -> "原样提醒你"
+        DecisionAction.ALERT -> "提醒你看一眼"
+        DecisionAction.SILENCE -> "静默处理，不打扰你"
+        DecisionAction.ARCHIVE -> "收进收纳箱，不打扰你"
+        DecisionAction.DEFER -> "攒起来稍后一起给你"
+    }
+    val basis = when {
+        ruleName != null && source == DecisionSource.SAFETY_POLICY ->
+            "命中你设的「$ruleName」，但被安全保护接管"
+        ruleName != null -> "命中你设的「$ruleName」"
+        else -> "没有命中你的规则，按默认策略"
+    }
+    return "$app 的这条通知$basis，所以$handling。"
 }
 
 private fun fullTime(epochMillis: Long): String =

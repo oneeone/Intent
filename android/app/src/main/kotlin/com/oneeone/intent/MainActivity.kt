@@ -1,6 +1,7 @@
 package com.oneeone.intent
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -201,6 +202,17 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
 val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
     val dataError by mainViewModel.dataError.collectAsStateWithLifecycle()
     val dataLoaded by mainViewModel.dataLoaded.collectAsStateWithLifecycle()
+    val demoResetMessage by mainViewModel.demoResetMessage.collectAsStateWithLifecycle()
+
+    // 演示数据恢复只有成败一句，用 toast 就够；弹过就清掉，转屏不重复提示
+    val demoToastContext = LocalContext.current
+    LaunchedEffect(demoResetMessage) {
+        val message = demoResetMessage
+        if (message != null) {
+            Toast.makeText(demoToastContext, message, Toast.LENGTH_SHORT).show()
+            mainViewModel.clearDemoResetMessage()
+        }
+    }
 
     // 读库通常几十毫秒；只有真的慢到用户会看见空列表时，才把加载态亮出来，避免闪一下
     var showDataLoading by remember { mutableStateOf(false) }
@@ -554,6 +566,7 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     onOpenPrivacySettings = { navController.navigate("profile/privacy/settings") },
                     onOpenHealth = { navController.navigate("health") },
                     onOpenCorrection = { navController.navigate("profile/correction") },
+                    onRestoreDemoData = mainViewModel::restoreDemoData,
                     onBack = { navController.popBackStack() },
                 )
             }

@@ -1,5 +1,6 @@
 package com.oneeone.intent.api;
 
+import com.oneeone.intent.gateway.ModelProfile;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -31,11 +32,39 @@ public final class ApiModels {
             DecisionAction action,
             int priority,
             ConfidenceLevel confidence,
-            boolean requiresConfirmation
+            boolean requiresConfirmation,
+            TimeWindow timeWindow,
+            RuleExceptions exceptions
     ) {
     }
 
-    public record RuleDraftResponse(RuleDraft draft, List<String> warnings) {
+    /**
+     * 规则生效的时间窗口。{@code startMinute}/{@code endMinute} 是当日分钟数（0..1439），
+     * {@code endMinute} 小于 {@code startMinute} 表示跨午夜。{@code days} 为空表示每天。
+     */
+    public record TimeWindow(
+            int startMinute,
+            int endMinute,
+            List<String> days
+    ) {
+    }
+
+    /**
+     * 规则的排除条件，命中任一项时该规则不生效，例外优先于普通条件。
+     */
+    public record RuleExceptions(
+            List<String> packageNames,
+            List<String> keywords,
+            List<NotificationCategory> categories,
+            List<String> titleKeywords
+    ) {
+    }
+
+    public record RuleDraftResponse(
+            RuleDraft draft,
+            List<String> warnings,
+            ModelProfile modelProfile
+    ) {
     }
 
     public record ClassifyNotificationRequest(
@@ -52,7 +81,8 @@ public final class ApiModels {
             RiskLevel risk,
             ConfidenceLevel confidence,
             DecisionAction suggestedAction,
-            String reasonCode
+            String reasonCode,
+            ModelProfile modelProfile
     ) {
     }
 }

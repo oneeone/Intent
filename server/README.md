@@ -36,6 +36,18 @@
 ./mvnw verify
 ```
 
+## 模型网关（ModelGateway）
+
+规则编译与通知分类不再直接写死判定逻辑，而是统一通过 `ModelGateway`（`com.oneeone.intent.gateway`）调用模型。业务层只依赖该端口，具体模型供应商隔离在基础设施层，支持可替换实现：
+
+- `MockModelGateway`：首个接入的模型，确定性返回固定结构输出，无需任何密钥，供客户端联调与降级。
+- `UnavailableModelGateway`：真实模型未接入时使用，所有调用统一返回 `SERVICE_UNAVAILABLE`。
+- `CircuitBreakerModelGateway`：外层熔断装饰器，连续失败达到阈值后进入熔断，冷却期内直接返回 `SERVICE_UNAVAILABLE`。
+
+每次模型输出都会先经过 `ModelOutputValidator` 做 JSON 解析、必填字段、类型、长度、范围与枚举白名单校验（与 `contracts/schemas/rule-draft.schema.json` 及 OpenAPI 约束一致），非法结果映射为 `MODEL_OUTPUT_INVALID`。响应 `data` 中额外携带 `modelProfile`（模型/提示/Schema 版本）用于问题复现。
+
+模型切换由 `intent.mock-mode` 控制：`true` 使用 Mock 模型，`false` 使用不可用实现（真实模型为后续任务）。熔断阈值与冷却时间通过 `intent.model.circuit-breaker-*` 配置。健康检查 `GET /api/v1/health` 会反映模型可用性：模型不可用时 `status` 返回 `DEGRADED`。
+
 ## 接入真实模型前的门槛
 
 - 输入先完成脱敏和长度限制。

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 主题图标用的单色版：盾牌与星芒用 evenOdd 挖空，系统换色后依然看得清 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M54,27 L73,34 L73,52 C73,64 64,73 54,78 C44,73 35,64 35,52 L35,34 Z M54,39 Q56.5,49.5 67,52 Q56.5,54.5 54,65 Q51.5,54.5 41,52 Q51.5,49.5 54,39 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

@@ -272,6 +272,17 @@ fun InboxDetailScreen(
                 }
                 if (reasonOpen) {
                     Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = explanationSentence(
+                            app = appLabel(envelope.packageName),
+                            ruleName = ruleName,
+                            action = decision.action,
+                        ),
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        color = TextPrimary,
+                    )
+                    Spacer(Modifier.height(12.dp))
                     DetailRow(
                         label = "命中规则",
                         value = ruleName ?: if (decision.matchedRuleId != null) {
@@ -569,6 +580,26 @@ private fun conclusionText(action: DecisionAction): String = when (action) {
     DecisionAction.SILENCE -> "不重要，已静默，没打扰你"
     DecisionAction.ARCHIVE -> "已收进收纳箱，随时能翻到"
     DecisionAction.DEFER -> "先攒着，稍后一起给你"
+}
+
+/**
+ * 一句话讲清这条为什么这么处理：谁来的、依据哪条规则、最后去了哪。
+ * 详情页展开「处理原因」时先给这句，再往下才是逐项条件。
+ */
+private fun explanationSentence(app: String, ruleName: String?, action: DecisionAction): String {
+    val handling = when (action) {
+        DecisionAction.PROTECT -> "原样提醒你"
+        DecisionAction.ALERT -> "提醒你看一眼"
+        DecisionAction.SILENCE -> "静默处理，不打扰你"
+        DecisionAction.ARCHIVE -> "收进收纳箱，不打扰你"
+        DecisionAction.DEFER -> "攒起来稍后一起给你"
+    }
+    val basis = if (ruleName != null) {
+        "命中你设的「$ruleName」"
+    } else {
+        "没有命中你的规则，按默认策略"
+    }
+    return "$app 的这条通知$basis，所以$handling。"
 }
 
 private fun fullTime(epochMillis: Long): String =

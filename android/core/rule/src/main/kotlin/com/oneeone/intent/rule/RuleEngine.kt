@@ -126,12 +126,25 @@ class RuleEngine(
      *
      * 跨午夜时结束点落在同日 00:00 之后，例如 22:00 至次日 07:00 记作 1320 到 420，
      * 命中 1320..1439 与 0..419 两段。不跨午夜时左闭右开，避免相邻时间窗首尾重叠。
+     *
+     * `days` 表示时间窗开始那一天：跨午夜窗口的后半天（nowMinute < endMinute）按前一天
+     * 判定，所以 days = [FRIDAY] 的 22:00–07:00 覆盖周五 22:00 到周六 06:59。
      */
     private fun Rule.isActiveAt(nowMinute: Int, today: DayOfWeek): Boolean {
         val window = timeWindow ?: return true
         if (!window.coversMinute(nowMinute)) return false
         if (window.days.isEmpty()) return true
-        return today in window.days
+        val windowDay = if (window.crossesMidnight && nowMinute < window.endMinute) {
+            today.previous()
+        } else {
+            today
+        }
+        return windowDay in window.days
+    }
+
+    private fun DayOfWeek.previous(): DayOfWeek {
+        val days = DayOfWeek.values()
+        return days[(ordinal + days.size - 1) % days.size]
     }
 
     private fun TimeWindow.coversMinute(nowMinute: Int): Boolean = if (crossesMidnight) {

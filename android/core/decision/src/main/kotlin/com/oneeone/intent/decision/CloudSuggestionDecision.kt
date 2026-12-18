@@ -53,6 +53,27 @@ class CloudSuggestionDecision(
     }
 
     /**
+     * 云端这一次调用的整体结果。
+     *
+     * 网络层把超时、限流、服务不可用、输出非法、网络不通都归并成固定失败码
+     * （`CloudResult.Failure(code)`）；[CloudClassificationOutcome.Failed] 把它们统一
+     * 收口到「没有云端建议」这条路径，不产生任何云端候选，本地结论原样保留。
+     */
+    fun decide(
+        envelope: NotificationEnvelope,
+        rules: List<Rule>,
+        outcome: CloudClassificationOutcome,
+    ): DecisionResult = when (outcome) {
+        is CloudClassificationOutcome.Failed -> decide(envelope, rules, suggestion = null)
+        is CloudClassificationOutcome.Suggested -> decide(
+            envelope,
+            rules,
+            outcome.suggestion,
+            outcome.latencyMillis,
+        )
+    }
+
+    /**
      * 把云端建议里的保护分类并进通知副本，供 `RiskGuard` 读取。
      *
      * 本地分类是 OTP/FINANCE 时保留本地；本地不是、云端是时按云端的来；
@@ -78,6 +99,10 @@ class CloudSuggestionDecision(
  *
  * `id` 与 `version` 一律本地生成，模型给不出也不该给出；草稿必须带
  * `requiresConfirmation = true`，没经过用户确认的草稿进不来。
+ *
+ * 确认门由 [confirmedByUser] 这一类显式入参来守：`requiresConfirmation` 默认就是 `true`，
+ * 云端草稿不设它也能过 `require`，拿它当门等于没有门（MockCloudGateway.compileRule
+ * 的草稿走默认值直接 assemble 就能落成规则）。所以确认页必须显式传 `confirmedByUser = true`。
  */
 object RuleDraftAssembler {
 
@@ -86,8 +111,9 @@ object RuleDraftAssembler {
         id: String,
         version: Int = 1,
         enabled: Boolean = true,
+        confirmedByUser: Boolean,
     ): Rule {
-        require(draft.requiresConfirmation) {
+        require(draft.requiresConfirmation && confirmedByUser) {
             "RuleDraft must be confirmed by the user before it can become a Rule"
         }
         return Rule(

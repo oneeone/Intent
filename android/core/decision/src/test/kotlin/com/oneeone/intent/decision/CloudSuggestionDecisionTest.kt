@@ -14,6 +14,7 @@ import com.oneeone.intent.model.SensitiveSignal
 import com.oneeone.intent.model.TimeWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -165,7 +166,7 @@ class CloudSuggestionDecisionTest {
             exceptions = RuleExceptions(titleKeywords = setOf("家人")),
         )
 
-        val rule = RuleDraftAssembler.assemble(draft, id = "local-rule-1", version = 2)
+        val rule = RuleDraftAssembler.assemble(draft, id = "local-rule-1", version = 2, confirmedByUser = true)
 
         assertEquals("local-rule-1", rule.id)
         assertEquals(2, rule.version)
@@ -190,7 +191,25 @@ class CloudSuggestionDecisionTest {
         )
 
         assertThrows(IllegalArgumentException::class.java) {
-            RuleDraftAssembler.assemble(draft, id = "local-rule-2")
+            RuleDraftAssembler.assemble(draft, id = "local-rule-2", confirmedByUser = true)
+        }
+    }
+
+    @Test
+    fun `assembler rejects a cloud draft that never went through the confirmation page`() {
+        // C 的复核反例：MockCloudGateway.compileRule 的草稿不设 requiresConfirmation，
+        // 走默认 true；用户没确认时直接 assemble 必须被拒
+        val cloudDraft = RuleDraft(
+            name = "待确认规则",
+            keywords = setOf("促销"),
+            action = DecisionAction.ARCHIVE,
+            priority = 50,
+            confidence = ConfidenceLevel.MEDIUM,
+        )
+
+        assertTrue(cloudDraft.requiresConfirmation)
+        assertThrows(IllegalArgumentException::class.java) {
+            RuleDraftAssembler.assemble(cloudDraft, id = "local-rule-3", confirmedByUser = false)
         }
     }
 

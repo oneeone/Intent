@@ -51,7 +51,6 @@ class RuleDraftConfirmationFlowTest {
     )
 
     private fun draft(
-        requiresConfirmation: Boolean = true,
         exceptions: RuleExceptions = RuleExceptions(),
         categories: Set<NotificationCategory> = setOf(NotificationCategory.PROMOTION),
     ) = RuleDraft(
@@ -62,7 +61,6 @@ class RuleDraftConfirmationFlowTest {
         action = DecisionAction.SILENCE,
         priority = 60,
         confidence = ConfidenceLevel.MEDIUM,
-        requiresConfirmation = requiresConfirmation,
         timeWindow = TimeWindow(startMinute = 22 * 60, endMinute = 7 * 60),
         exceptions = exceptions,
     )
@@ -70,7 +68,9 @@ class RuleDraftConfirmationFlowTest {
     @Test
     fun `confirmed draft becomes a rule and hits the next notification`() {
         // 用户确认草稿后本地组装、保存
-        val rules = mutableListOf(RuleDraftAssembler.assemble(draft(), id = "local-rule-1"))
+        val rules = mutableListOf(
+            RuleDraftAssembler.assemble(draft(), id = "local-rule-1", confirmedByUser = true),
+        )
 
         // 下一条同类通知，落在 22:00-07:00 窗内
         val result = serviceAt(millisAt(17, 23, 30)).decide(envelope(), rules)
@@ -86,7 +86,7 @@ class RuleDraftConfirmationFlowTest {
         val rules = mutableListOf<Rule>()
 
         assertThrows(IllegalArgumentException::class.java) {
-            rules += RuleDraftAssembler.assemble(draft(requiresConfirmation = false), id = "local-rule-2")
+            rules += RuleDraftAssembler.assemble(draft(), id = "local-rule-2", confirmedByUser = false)
         }
 
         // 没存下规则，下一条通知仍是默认保护
@@ -99,7 +99,7 @@ class RuleDraftConfirmationFlowTest {
 
     @Test
     fun `saved rule does not hit outside its time window`() {
-        val rules = listOf(RuleDraftAssembler.assemble(draft(), id = "local-rule-1"))
+        val rules = listOf(RuleDraftAssembler.assemble(draft(), id = "local-rule-1", confirmedByUser = true))
 
         // 中午 12:00 在窗外
         val result = serviceAt(millisAt(17, 12, 0)).decide(envelope(), rules)
@@ -115,6 +115,7 @@ class RuleDraftConfirmationFlowTest {
             RuleDraftAssembler.assemble(
                 draft(exceptions = RuleExceptions(titleKeywords = setOf("家人"))),
                 id = "local-rule-1",
+                confirmedByUser = true,
             ),
         )
 
@@ -130,7 +131,7 @@ class RuleDraftConfirmationFlowTest {
     fun `saved rule still yields to the safety layer on otp`() {
         // 草稿不按类别过滤，只看包名和关键词，所以验证码通知也会命中这条 SILENCE 规则
         val rules = listOf(
-            RuleDraftAssembler.assemble(draft(categories = emptySet()), id = "local-rule-1"),
+            RuleDraftAssembler.assemble(draft(categories = emptySet()), id = "local-rule-1", confirmedByUser = true),
         )
 
         val result = serviceAt(millisAt(17, 23, 30))
@@ -144,7 +145,7 @@ class RuleDraftConfirmationFlowTest {
 
     @Test
     fun `saved rule wins over the cloud suggestion for the next notification`() {
-        val rules = listOf(RuleDraftAssembler.assemble(draft(), id = "local-rule-1"))
+        val rules = listOf(RuleDraftAssembler.assemble(draft(), id = "local-rule-1", confirmedByUser = true))
         val service = CloudSuggestionDecision(
             localDecision = serviceAt(millisAt(17, 23, 30)),
             clock = { millisAt(17, 23, 30) },

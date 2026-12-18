@@ -149,7 +149,7 @@ class ConflictAndTimeSafetyTest {
     }
 
     @Test
-    fun `window is checked against the calendar day of the trigger`() {
+    fun `cross midnight window with days covers the next day early hours`() {
         val window = TimeWindow(
             startMinute = 22 * 60,
             endMinute = 7 * 60,
@@ -157,15 +157,33 @@ class ConflictAndTimeSafetyTest {
         )
         val rules = listOf(rule("monday-night", DecisionAction.SILENCE, timeWindow = window))
 
-        // 2026-12-07 是周一，23:30 命中；次日 06:59 已经是周二，不再命中
+        // 2026-12-07 是周一，23:30 命中；次日（周二）06:59 是这场窗口的后半天，仍命中
         assertEquals(DecisionAction.SILENCE, serviceAt(23, 30).decide(envelope(), rules).action)
-        val tuesday = RuleEngine(
+        val tuesdayEarly = RuleEngine(
             clock = { LocalDateTime.of(2026, 12, 8, 6, 59).atZone(zone).toInstant().toEpochMilli() },
             zoneId = zone,
         )
         assertEquals(
+            DecisionAction.SILENCE,
+            LocalDecisionService(ruleEngine = tuesdayEarly).decide(envelope(), rules).action,
+        )
+
+        // 07:00 是结束边界（不含）；周二 23:30 的开始日不是周一
+        val tuesdayAtEnd = RuleEngine(
+            clock = { LocalDateTime.of(2026, 12, 8, 7, 0).atZone(zone).toInstant().toEpochMilli() },
+            zoneId = zone,
+        )
+        assertEquals(
             DecisionAction.PROTECT,
-            LocalDecisionService(ruleEngine = tuesday).decide(envelope(), rules).action,
+            LocalDecisionService(ruleEngine = tuesdayAtEnd).decide(envelope(), rules).action,
+        )
+        val tuesdayLate = RuleEngine(
+            clock = { LocalDateTime.of(2026, 12, 8, 23, 30).atZone(zone).toInstant().toEpochMilli() },
+            zoneId = zone,
+        )
+        assertEquals(
+            DecisionAction.PROTECT,
+            LocalDecisionService(ruleEngine = tuesdayLate).decide(envelope(), rules).action,
         )
     }
 

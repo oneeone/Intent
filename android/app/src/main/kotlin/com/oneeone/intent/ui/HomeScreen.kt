@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.feature.common.IntentEmptyState
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.HealthState
@@ -119,7 +120,7 @@ fun HomeScreen(
             SectionTitle(text = "最近收纳", actionLabel = "全部", onAction = onOpenInbox)
         }
         if (records.isEmpty()) {
-            item { EmptyBlock("暂无记录", "开启保护后，收到的通知会显示在这里") }
+            item { IntentEmptyState(title = "暂无记录", detail = "开启保护后，收到的通知会显示在这里") }
         } else {
             items(records.take(2).size) { index ->
                 val record = records[index]

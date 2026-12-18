@@ -19,16 +19,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,10 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.feature.common.IntentEmptyState
+import com.oneeone.intent.feature.common.actionIcon
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.HealthState
 import com.oneeone.intent.model.Rule
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -136,8 +138,15 @@ fun HomeScreen(
 
 @Composable
 private fun GreetingHeader() {
-    val now = remember {
-        val cal = java.util.Calendar.getInstance()
+    // 应用挂在后台一晚上再回来，问候语和日期也要跟着当前时间走，而不是停在第一次组合时
+    val nowMillis by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    val now = remember(nowMillis) {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
         Triple(
             cal.get(java.util.Calendar.HOUR_OF_DAY),
             cal.get(java.util.Calendar.MONTH) + 1,
@@ -361,13 +370,7 @@ private fun RecordRow(
     CardSurface(modifier = modifier.clickable(onClick = onClick), corner = 18.dp, padding = 13.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
-                icon = when (action) {
-                    DecisionAction.PROTECT -> Icons.Filled.CheckCircle
-                    DecisionAction.ALERT -> Icons.Filled.Notifications
-                    DecisionAction.ARCHIVE -> Icons.AutoMirrored.Filled.List
-                    DecisionAction.SILENCE -> Icons.Filled.Star
-                    DecisionAction.DEFER -> Icons.Filled.Star
-                },
+                icon = actionIcon(action),
                 tint = color,
                 size = 40.dp,
                 corner = 12.dp,

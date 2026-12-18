@@ -22,6 +22,7 @@ import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.HealthState
 import com.oneeone.intent.model.NotificationEnvelope
 import com.oneeone.intent.model.RiskLevel
+import com.oneeone.intent.model.Rule as IntentRule
 import com.oneeone.intent.model.VerificationLevel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -141,6 +142,33 @@ class KeyScreensTest {
         rule.onNodeWithContentDescription("新建规则").performClick()
         rule.onNodeWithText("自定义规则").assertIsDisplayed()
         rule.onNodeWithText("默认规则").assertIsDisplayed()
+    }
+
+    @Test
+    fun rules_delete_needs_confirm() {
+        val deleted = mutableListOf<String>()
+        rule.setContent {
+            IntentTheme {
+                RulesScreen(
+                    rules = listOf(
+                        IntentRule(id = "rule-1", name = "家人消息必达", action = DecisionAction.PROTECT, priority = 90),
+                    ),
+                    onCreateRule = {},
+                    onManualCreate = {},
+                    onToggleRule = {},
+                    onDeleteRule = { deleted += it },
+                    onEditRule = {},
+                )
+            }
+        }
+        // 点卡片右下角「删除」只弹确认，不能直接删；点「取消」什么都不发生
+        rule.onNodeWithText("删除").performClick()
+        rule.onNodeWithText("删除这条规则？").assertIsDisplayed()
+        rule.onNodeWithText("取消").performClick()
+        assertEquals(0, deleted.size)
+        rule.onNodeWithText("删除").performClick()
+        rule.onNodeWithText("确认删除").performClick()
+        assertEquals(listOf("rule-1"), deleted)
     }
 
     @Test

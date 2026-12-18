@@ -71,6 +71,8 @@ private val SurfaceSoft: Color
 private val CardBg: Color
     get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF1B1E28) else Color.White
 private val ProtectGreen = Color(0xFF0E9B7E)
+private val BrandIndigo: Color
+    get() = Color(com.oneeone.intent.feature.common.PaletteFlags.accentArgb)
 
 @Composable
 fun InboxDetailScreen(
@@ -316,21 +318,21 @@ fun InboxDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF0F2FE), RoundedCornerShape(20.dp))
-                    .border(1.dp, Color(0xFFE2E6FB), RoundedCornerShape(20.dp))
+                    .background(BrandIndigo.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                    .border(1.dp, BrandIndigo.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
                     .padding(18.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .background(Color(0xFF4A5BC4).copy(alpha = 0.12f), RoundedCornerShape(11.dp)),
+                            .background(BrandIndigo.copy(alpha = 0.12f), RoundedCornerShape(11.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Filled.Notifications,
                             contentDescription = null,
-                            tint = Color(0xFF4A5BC4),
+                            tint = BrandIndigo,
                             modifier = Modifier.size(17.dp),
                         )
                     }
@@ -346,7 +348,7 @@ fun InboxDetailScreen(
                     onClick = { pickTime = true },
                     modifier = Modifier.fillMaxWidth().height(44.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4A5BC4),
+                        containerColor = BrandIndigo,
                         contentColor = Color.White,
                     ),
                     shape = RoundedCornerShape(14.dp),
@@ -546,8 +548,8 @@ private fun ChoicePill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFF4A5BC4) else SurfaceSoft)
-            .border(1.dp, if (selected) Color(0xFF4A5BC4) else DividerSoft, RoundedCornerShape(12.dp))
+            .background(if (selected) BrandIndigo else SurfaceSoft)
+            .border(1.dp, if (selected) BrandIndigo else DividerSoft, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,

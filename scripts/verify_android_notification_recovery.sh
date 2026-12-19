@@ -20,6 +20,7 @@ run_phase() {
 }
 
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.oneeone.intent.NotificationClosureTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.oneeone.intent.NotificationBatchTest
 ./gradlew :app:installDebug :app:installDebugAndroidTest
 run_phase storeEnabledProtectionAndProcessedNotification
 

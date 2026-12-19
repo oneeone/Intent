@@ -175,4 +175,18 @@ class PlatformCapabilityTest {
         assertTrue(persisted)
         assertEquals(AppRunState.DEGRADED, capability.healthState.value.appState)
     }
+
+    @Test
+    fun `diagnostics report preserves state and explicit device boundary`() {
+        val report = SystemDiagnostics.capture(
+            healthState = HealthStateReducer.reduce(snapshot(enabled = true)),
+            protectionEnabled = true,
+            generatedAtEpochMillis = 123L,
+        )
+
+        assertEquals(AppRunState.DEGRADED, report.appState)
+        assertEquals(VerificationLevel.FAKE_ONLY, report.verificationLevel)
+        assertTrue(report.protectionEnabled)
+        assertTrue(report.asText().contains("verificationLevel=FAKE_ONLY"))
+    }
 }

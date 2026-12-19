@@ -37,6 +37,8 @@ import com.oneeone.intent.system.AndroidPlatformCapability
 import com.oneeone.intent.system.CapabilityResult
 import com.oneeone.intent.system.DecisionActionExecutor
 import com.oneeone.intent.system.DecisionExecutionResult
+import com.oneeone.intent.system.SystemDiagnostics
+import com.oneeone.intent.system.SystemDiagnosticsReport
 import com.oneeone.intent.ui.DefaultAccentHistory
 import com.oneeone.intent.ui.UiPalette
 import kotlinx.coroutines.CancellationException
@@ -415,6 +417,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    fun diagnosticsSnapshot(): SystemDiagnosticsReport = SystemDiagnostics.capture(
+        healthState = platformCapability.healthState.value,
+        protectionEnabled = platformCapability.protectionEnabled.value,
+    )
 
     fun reconnectNotificationListener() {
         viewModelScope.launch {

@@ -1,0 +1,44 @@
+name: Room Schema Snapshot
+
+# 临时工作流：本机缺 Android SDK，跑不了 KSP，借 CI 生成 Room 的 schema 快照。
+# 只在临时分支上推送触发，取完 artifact 即删。
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 35
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate Room schema
+        working-directory: android
+        run: ./gradlew :core:data:kspDebugKotlin --no-daemon
+
+      - name: Show generated files
+        run: ls -la android/core/data/schemas || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: room-schema
+          path: android/core/data/schemas
+          if-no-files-found: error

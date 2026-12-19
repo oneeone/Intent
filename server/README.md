@@ -38,21 +38,6 @@ $env:SPRING_PROFILES_ACTIVE="dev"; .\mvnw.cmd spring-boot:run
 
 默认端口为 `8080`。基础 `application.yml` 不提供任何 JWT 密钥或内置账号；未启用 `dev`/`test`/`prod` 时会直接启动失败（fail closed），避免误用公开占位密钥或演示账号。所有响应都包含 `X-Request-Id`，日志不得记录真实通知正文。
 
-## 测试
-
-```bash
-./mvnw verify
-```
-
-测试通过 `@ActiveProfiles("test")` 使用 `src/test/resources/application-test.yml`（H2 内存库、固定测试密钥与测试账号），不依赖本地 PostgreSQL。
-
-## 接入真实模型前的门槛
-
-- 输入先完成脱敏和长度限制。
-- 模型输出经过 JSON Schema、枚举和风险校验。
-- 超时、非法输出和低置信度返回安全建议。
-- Android 仍通过本地 `RiskGuard` 决定最终动作。
-
 ## 生产环境配置
 
 生产环境通过 `SPRING_PROFILES_ACTIVE=prod` 激活 `application-prod.yml`，安全要求与本地开发不同：
@@ -77,3 +62,18 @@ $env:SPRING_PROFILES_ACTIVE="dev"; .\mvnw.cmd spring-boot:run
 5. 服务端不提供“免鉴权业务旁路”。端侧完成登录与注入前，本地联调可先启用 `dev` profile 并使用 `admin/admin123`、`user/user123`（仅开发环境），或注册新账号。
 
 契约以 `contracts/openapi/intent-api.yaml` 与 `contracts/examples/auth-response.json` 为准。
+
+## 测试
+
+测试通过 `@ActiveProfiles("test")` 使用 `src/test/resources/application-test.yml`（H2 内存库、固定测试密钥与测试账号），不依赖本地 PostgreSQL。
+
+```bash
+./mvnw verify
+```
+
+## 接入真实模型前的门槛
+
+- 输入先完成脱敏和长度限制。
+- 模型输出经过 JSON Schema、枚举和风险校验。
+- 超时、非法输出和低置信度返回安全建议。
+- Android 仍通过本地 `RiskGuard` 决定最终动作。

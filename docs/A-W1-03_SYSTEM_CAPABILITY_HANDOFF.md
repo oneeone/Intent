@@ -67,3 +67,9 @@ Fake 与 Android 对代理提醒采用相同输入约束：标题或内容为空
 cd android
 .\gradlew.bat :core:system:test :app:compileDebugKotlin :feature:health:compileDebugKotlin
 ```
+
+## 6. 复审修订记录
+
+- `8ddf8be`：用户点击保护开关时先刷新真实系统能力。通知访问权限未授予时只提示授权，不再把当前状态误判为“关闭保护”并继续执行切换。
+- 该修订保持 `FakePlatformCapability` 的联调入口不变，页面仍只读取 `MainViewModel.healthState`。
+- 当前验证等级仍为 `DEVICE_REQUIRED`。本次复审没有真机证据，Android CI 结果以 GitHub Actions 为准。

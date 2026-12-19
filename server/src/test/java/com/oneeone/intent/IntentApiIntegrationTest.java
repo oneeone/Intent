@@ -69,6 +69,8 @@ class IntentApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.data.draft.requiresConfirmation").value(true))
                 .andExpect(jsonPath("$.data.draft.action").value("ALERT"))
+                .andExpect(jsonPath("$.data.draft.timeWindow").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.draft.exceptions").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.draft.categories[0]").value("OTP"))
                 .andExpect(jsonPath("$.data.draft.keywords[0]").value("验证码"));
     }

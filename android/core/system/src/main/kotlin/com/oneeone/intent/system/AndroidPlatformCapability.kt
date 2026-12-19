@@ -128,6 +128,9 @@ class AndroidPlatformCapability(
         if (!protectionEnabled.value || !healthState.value.listenerConnected) {
             return CapabilityResult.Failure("保护已暂停或监听未连接", recoverable = true)
         }
+        if (!healthState.value.notificationAccessGranted) {
+            return CapabilityResult.Failure("通知访问权限不可用", recoverable = true)
+        }
         if (!healthState.value.notificationPostingGranted) {
             return CapabilityResult.Failure("通知发送权限不可用", recoverable = true)
         }

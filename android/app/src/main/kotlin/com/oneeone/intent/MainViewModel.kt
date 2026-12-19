@@ -205,7 +205,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Restore stored notification keys before consuming queued system callbacks.
             restoringIdentity.join()
             NotificationEventBus.events.collect { envelope ->
-                refreshNotificationHealth()
                 val health = platformCapability.healthState.value
                 if (!platformCapability.protectionEnabled.value ||
                     !health.notificationAccessGranted || !health.listenerConnected ||

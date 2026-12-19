@@ -59,7 +59,7 @@ object HealthStateReducer {
             notificationAccessGranted = snapshot.notificationAccessGranted,
             policyAccessGranted = snapshot.policyAccessGranted,
             notificationPostingGranted = snapshot.notificationPostingGranted,
-            listenerConnected = snapshot.notificationAccessGranted && snapshot.listenerConnected,
+            listenerConnected = snapshot.listenerConnected,
             preSilenceAvailable = snapshot.preSilenceAvailable,
             proxyAlertAvailable = snapshot.proxyAlertAvailable,
             verificationLevel = snapshot.verificationLevel,

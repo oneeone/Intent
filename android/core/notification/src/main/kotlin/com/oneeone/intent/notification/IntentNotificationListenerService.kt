@@ -18,7 +18,7 @@ class IntentNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName ||
             !protection.accepts(sbn.postTime) ||
-            !access.currentStatus().ready
+            !NotificationEventBus.connectionState.value
         ) return
         NotificationEventBus.publish(mapper.map(sbn))
     }

@@ -82,11 +82,12 @@ object LocalStore {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 val execution = item.optJSONObject("execution") ?: continue
+                val notificationKey = item.optString("key").takeIf { it.isNotBlank() } ?: continue
                 val eventId = item.optString("eventId").takeIf { it.isNotBlank() } ?: continue
                 val action = enumOf<DecisionAction>(item.optString("action")) ?: continue
                 val source = enumOf<DecisionSource>(item.optString("source")) ?: continue
                 val status = enumOf<DecisionExecutionStatus>(execution.optString("status")) ?: continue
-                put(eventId, DecisionExecutionResult(
+                put(notificationKey, DecisionExecutionResult(
                     eventId = eventId,
                     action = action,
                     source = source,

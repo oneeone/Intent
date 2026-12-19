@@ -18,7 +18,9 @@ data class DecisionExecutionResult(
 
 /** Applies the final local decision after the original notification has been received. */
 class DecisionActionExecutor(private val platform: PlatformCapability) {
-    suspend fun execute(decision: DecisionResult): DecisionExecutionResult {
+    suspend fun execute(decision: DecisionResult): DecisionExecutionResult = execute(decision.eventId, decision)
+
+    suspend fun execute(notificationKey: String, decision: DecisionResult): DecisionExecutionResult {
         fun result(status: DecisionExecutionStatus, reason: String? = null) = DecisionExecutionResult(
             eventId = decision.eventId,
             action = decision.action,
@@ -51,10 +53,10 @@ class DecisionActionExecutor(private val platform: PlatformCapability) {
                     result(DecisionExecutionStatus.UNSUPPORTED, "当前环境无法发布代理提醒")
                 else -> when (val publication = platform.publishProxyAlert(
                     ProxyAlertRequest(
-                        notificationId = decision.eventId.hashCode(),
+                        notificationId = notificationKey.hashCode(),
                         title = title,
                         content = "请查看原应用通知。",
-                        notificationTag = decision.eventId,
+                        notificationTag = notificationKey,
                     ),
                 )) {
                     CapabilityResult.Success -> result(DecisionExecutionStatus.PUBLISHED)

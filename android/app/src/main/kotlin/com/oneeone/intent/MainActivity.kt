@@ -431,7 +431,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 val eventId = entry.arguments?.getString("eventId")
                 val record = records.firstOrNull { it.envelope.eventId == eventId }
                 val executions by mainViewModel.decisionExecutions.collectAsStateWithLifecycle()
-                val execution = eventId?.let(executions::get)
+                val execution = record?.envelope?.notificationKey?.let(executions::get)
                 InboxDetailScreen(
                     record = record,
                     proxyAlertStatus = execution?.let {

@@ -209,10 +209,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val result = notificationIngressProcessor.process(envelope)
                     if (result !is IngressProcessingResult.Processed || owner != identity) return@collect
                     persistIncomingRecords()
-                    val execution = decisionActionExecutor.execute(result.record.decision)
+                    val execution = decisionActionExecutor.execute(
+                        notificationKey = result.record.envelope.notificationKey,
+                        decision = result.record.decision,
+                    )
                     val recordStillExists = notificationRepository.getByEventId(execution.eventId) != null
                     if (owner == identity && recordStillExists) {
-                        _decisionExecutions.value += (execution.eventId to execution)
+                        _decisionExecutions.value += (result.record.envelope.notificationKey to execution)
                         persistIncomingRecords()
                     }
                 } catch (cancelled: CancellationException) {

@@ -337,6 +337,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleProtection() {
         viewModelScope.launch {
+            platformCapability.refreshHealth()
+            if (!platformCapability.healthState.value.notificationAccessGranted) {
+                _message.value = "请先授予通知访问权限"
+                return@launch
+            }
             val enabled = !platformCapability.protectionEnabled.value
             when (val result = platformCapability.setProtectionEnabled(enabled)) {
                 CapabilityResult.Success -> {

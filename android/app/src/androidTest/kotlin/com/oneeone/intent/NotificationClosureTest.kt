@@ -104,7 +104,7 @@ class NotificationClosureTest {
         val json = prefs.getString("store_guest_records", null) ?: return null
         val record = LocalStore.decodeRecords(json).singleOrNull { it.envelope.title == title } ?: return null
         val execution = LocalStore.decodeDecisionExecutions(json)[record.envelope.notificationKey] ?: return null
-        return record.envelope.eventId to execution
+        return record.envelope.notificationKey to execution
     }
 
     private fun post(tag: String, text: String) {

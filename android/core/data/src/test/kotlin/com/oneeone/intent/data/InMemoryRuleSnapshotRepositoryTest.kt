@@ -3,10 +3,12 @@ package com.oneeone.intent.data
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleSnapshot
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -109,6 +111,48 @@ class InMemoryRuleSnapshotRepositoryTest {
 
         assertEquals(emptyList<Rule>(), rules.observeRules().first())
         assertEquals(1, snapshots.observeHistory("r1").first().size)
+    }
+
+    @Test
+    fun `save runs rule and snapshot writes inside the supplied transaction`() = runTest {
+        val rules = InMemoryRuleRepository()
+        val snapshots = InMemoryRuleSnapshotRepository()
+        val events = mutableListOf<String>()
+        val repository = SnapshottingRuleRepository(
+            rules,
+            snapshots,
+            now = { 1L },
+            inTransaction = { block ->
+                events += "begin"
+                block()
+                events += "end"
+            },
+        )
+
+        repository.save(rule("r1", 1))
+
+        assertEquals(listOf("begin", "end"), events)
+        assertEquals(1, rules.observeRules().first().size)
+        assertEquals(1, snapshots.observeHistory("r1").first().size)
+    }
+
+    @Test
+    fun `snapshot failure propagates out of the save`() = runTest {
+        val rules = InMemoryRuleRepository()
+        val failingSnapshots = object : RuleSnapshotRepository {
+            override fun observeHistory(ruleId: String) = emptyFlow<List<RuleSnapshot>>()
+            override suspend fun getSnapshot(ruleId: String, version: Int): RuleSnapshot? = null
+            override suspend fun latestSnapshot(ruleId: String): RuleSnapshot? = null
+            override suspend fun latestSnapshotBefore(ruleId: String, beforeEpochMillis: Long): RuleSnapshot? = null
+            override suspend fun record(snapshot: RuleSnapshot) {
+                error("snapshot store down")
+            }
+        }
+        val repository = SnapshottingRuleRepository(rules, failingSnapshots, now = { 1L })
+
+        val failure = runCatching { repository.save(rule("r1", 1)) }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
     }
 
     @Test

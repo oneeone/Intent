@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.decision.LocalDecisionService
 import com.oneeone.intent.feature.inbox.CorrectionReason
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
@@ -27,7 +28,8 @@ import com.oneeone.intent.network.MockCloudGateway
 import com.oneeone.intent.notification.FakeNotificationScenario
 import com.oneeone.intent.notification.FakeNotificationSource
 import com.oneeone.intent.notification.NotificationEventBus
-import com.oneeone.intent.rule.RuleEngine
+import com.oneeone.intent.processing.IngressProcessingResult
+import com.oneeone.intent.processing.NotificationIngressProcessor
 import com.oneeone.intent.safety.RiskGuard
 import com.oneeone.intent.system.AndroidPlatformCapability
 import com.oneeone.intent.system.CapabilityResult
@@ -62,7 +64,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         context = app,
         initialProtectionEnabled = prefs.getBoolean("protection", true),
     )
-    private val ruleEngine = RuleEngine()
+    private val localDecisionService = LocalDecisionService()
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
 
@@ -93,6 +95,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val notificationRepository = InMemoryNotificationRepository(initial = buildInitialRecords())
     private val ruleRepository = InMemoryRuleRepository(initial = seedRules)
+    private val notificationIngressProcessor by lazy(LazyThreadSafetyMode.NONE) {
+        NotificationIngressProcessor(
+            notificationRepository = notificationRepository,
+            rulesProvider = { rules.value },
+            decide = localDecisionService::decide,
+        )
+    }
 
     private val _draft = MutableStateFlow<RuleDraft?>(null)
     val draft = _draft.asStateFlow()
@@ -184,6 +193,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        // 真实监听通知进入与 Fake 相同的本地决策、安全保护和仓储链路。
+        viewModelScope.launch {
+            NotificationEventBus.events.collect { envelope ->
+                runCatching { notificationIngressProcessor.process(envelope) }
+                    .onSuccess { result ->
+                        if (result is IngressProcessingResult.Processed) {
+                            persistIncomingRecord(result.record)
+                        }
+                    }
+                    .onFailure { error ->
+                        _message.value = error.message?.let { "通知处理失败：$it" } ?: "通知处理失败，请稍后重试"
+                    }
+            }
+        }
         // 监听服务连接/断开时立即重算健康状态，避免健康页显示过期结果。
         viewModelScope.launch {
             NotificationEventBus.connectionState.collect { platformCapability.refreshHealth() }
@@ -572,7 +595,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
             )
-            val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
+            val decision = localDecisionService.decide(envelope, rules.value)
             notificationRepository.save(NotificationRecord(envelope, decision))
         }
     }
@@ -708,6 +731,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .putString(storeKey("rules"), LocalStore.encodeRules(rules.value))
             .putString(storeKey("completed"), LocalStore.encodeCompleted(completedAt.value))
             .putString(storeKey("corrections"), LocalStore.encodeCorrections(_corrections.value))
+            .apply()
+    }
+
+    /** 仓储状态流更新存在调度间隙，直接用本次记录合并持久化，避免真实通知冷启动后丢失。 */
+    private fun persistIncomingRecord(record: NotificationRecord) {
+        val latest = listOf(record) + rawRecords.value.filterNot {
+            it.envelope.notificationKey == record.envelope.notificationKey
+        }
+        prefs.edit()
+            .putString(storeKey("records"), LocalStore.encodeRecords(latest))
+            .putBoolean(storeKey("cleared"), false)
             .apply()
     }
 
@@ -937,7 +971,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun buildInitialRecords(): List<NotificationRecord> = FakeNotificationSource.samples().map { envelope ->
-        val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, seedRules))
+        val decision = localDecisionService.decide(envelope, seedRules)
         NotificationRecord(envelope, decision)
     }
 }

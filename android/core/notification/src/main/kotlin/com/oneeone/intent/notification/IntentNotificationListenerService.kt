@@ -3,12 +3,12 @@ package com.oneeone.intent.notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.oneeone.intent.model.NotificationEnvelope
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 class IntentNotificationListenerService : NotificationListenerService() {
     private val mapper = NotificationMapper()
@@ -32,20 +32,22 @@ class IntentNotificationListenerService : NotificationListenerService() {
 }
 
 object NotificationEventBus {
-    private val mutableEvents = MutableSharedFlow<NotificationEnvelope>(extraBufferCapacity = 64)
+    // 监听服务可能先于界面和 ViewModel 启动；Channel 会保留订阅建立前到达的事件，
+    // 避免 SharedFlow(replay=0) 在没有订阅者时直接丢弃真实通知。
+    private val eventChannel = Channel<NotificationEnvelope>(capacity = EVENT_BUFFER_CAPACITY)
     private val mutableConnectionState = MutableStateFlow(false)
 
-    val events: SharedFlow<NotificationEnvelope> = mutableEvents.asSharedFlow()
+    val events: Flow<NotificationEnvelope> = eventChannel.receiveAsFlow()
     val connectionState: StateFlow<Boolean> = mutableConnectionState.asStateFlow()
 
     @Deprecated("Use connectionState so callers can read the current value")
     val connectionEvents: StateFlow<Boolean> = connectionState
 
-    fun publish(envelope: NotificationEnvelope) {
-        mutableEvents.tryEmit(envelope)
-    }
+    fun publish(envelope: NotificationEnvelope): Boolean = eventChannel.trySend(envelope).isSuccess
 
     fun setConnected(connected: Boolean) {
         mutableConnectionState.value = connected
     }
+
+    private const val EVENT_BUFFER_CAPACITY = 64
 }

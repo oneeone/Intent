@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ fun HealthScreen(
     accessGranted: Boolean = healthState.notificationAccessGranted,
     onOpenPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onOpenPostingSettings: (() -> Unit)? = null,
 ) {
     // 授权缺失比暂停更靠前：没授权时能力明细里的「通知访问」就是 false，别照 Fake 报 true
     val state = if (!accessGranted) AppRunState.UNCONFIGURED else healthState.appState
@@ -203,6 +205,11 @@ fun HealthScreen(
         ) {
             capabilities.forEach { (label, ok) ->
                 CapabilityRow(label = label, available = ok)
+            }
+            if (!healthState.proxyAlertAvailable && onOpenPostingSettings != null) {
+                TextButton(onClick = onOpenPostingSettings) {
+                    Text("管理代理提醒权限")
+                }
             }
         }
 

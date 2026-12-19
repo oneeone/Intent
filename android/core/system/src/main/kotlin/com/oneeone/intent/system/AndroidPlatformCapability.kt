@@ -31,13 +31,16 @@ class AndroidSystemCapabilityProbe(context: Context) : SystemCapabilityProbe {
 
     override fun snapshot(protectionEnabled: Boolean): SystemCapabilitySnapshot {
         val listenerStatus = accessController.currentStatus()
+        // A connected NotificationListenerService is authoritative evidence that Android
+        // accepted notification access. Settings propagation can lag the service callback.
+        val accessGranted = listenerStatus.accessGranted || listenerStatus.listenerConnected
         val postingGranted = canPostNotifications(appContext)
         val channelBlocked = notificationManager.isProxyAlertChannelBlocked()
         val policyGranted = notificationManager.isNotificationPolicyAccessGranted
         val limitations = buildList {
             add("AOSP 不支持通知到达前静音；当前只能在通知监听回调后处理")
             add("系统能力仅完成 API 探测，项目无真机，仍需设备验证")
-            if (protectionEnabled && listenerStatus.accessGranted && !listenerStatus.listenerConnected) {
+            if (protectionEnabled && accessGranted && !listenerStatus.listenerConnected) {
                 add("通知访问已授权，但监听服务尚未连接；保护已安全暂停")
             }
             if (!policyGranted) add("未授予勿扰策略权限，无法调整系统勿扰策略")
@@ -47,7 +50,7 @@ class AndroidSystemCapabilityProbe(context: Context) : SystemCapabilityProbe {
 
         return SystemCapabilitySnapshot(
             protectionEnabled = protectionEnabled,
-            notificationAccessGranted = listenerStatus.accessGranted,
+            notificationAccessGranted = accessGranted,
             policyAccessGranted = policyGranted,
             notificationPostingGranted = postingGranted,
             listenerConnected = listenerStatus.listenerConnected,

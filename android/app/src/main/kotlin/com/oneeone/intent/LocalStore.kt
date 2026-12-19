@@ -58,7 +58,7 @@ object LocalStore {
                     put("ruleId", decision.matchedRuleId ?: "")
                     put("decidedAt", decision.decidedAtEpochMillis)
                     put("latency", decision.latencyMillis)
-                    executions[envelope.eventId]?.let { execution ->
+                    executions[envelope.notificationKey]?.let { execution ->
                         put("execution", JSONObject().apply {
                             put("status", execution.status.name)
                             put("finishedAt", execution.finishedAtEpochMillis)

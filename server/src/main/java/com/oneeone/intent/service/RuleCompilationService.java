@@ -36,7 +36,7 @@ public class RuleCompilationService {
 
     private NotificationCategory detectCategory(String text) {
         if (containsAny(text, "验证码", "otp")) return NotificationCategory.OTP;
-        if (containsAny(text, "支付", "银行卡", "金额")) return NotificationCategory.FINANCE;
+        if (containsAny(text, "支付", "银行卡", "金额", "退款")) return NotificationCategory.FINANCE;
         if (containsAny(text, "快递", "物流", "包裹")) return NotificationCategory.LOGISTICS;
         if (containsAny(text, "促销", "广告", "优惠")) return NotificationCategory.PROMOTION;
         if (containsAny(text, "聊天", "消息", "联系人")) return NotificationCategory.HUMAN_MESSAGE;

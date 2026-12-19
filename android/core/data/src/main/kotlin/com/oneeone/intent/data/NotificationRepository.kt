@@ -5,6 +5,7 @@ import com.oneeone.intent.model.NotificationEnvelope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 
 data class NotificationRecord(
     val envelope: NotificationEnvelope,
@@ -24,24 +25,47 @@ interface NotificationRepository {
      */
     suspend fun getByEventId(eventId: String): NotificationRecord?
 
+    /**
+     * 判断某个 [NotificationEnvelope.notificationKey] 是否已经落库。
+     *
+     * 给去重链路用：监听服务重建、进程重启后内存里的近期键已清空，只有查库才知道这条通知
+     * 处理过没有。默认实现扫全量流，语义永远正确；两条正式实现覆盖成按主键的单点查询，
+     * 避免每来一条通知就全表扫一遍。
+     */
+    suspend fun containsNotification(notificationKey: String): Boolean =
+        observeRecords().first().any { it.envelope.notificationKey == notificationKey }
+
     suspend fun save(record: NotificationRecord)
     suspend fun clear()
 }
 
 class InMemoryNotificationRepository(initial: List<NotificationRecord> = emptyList()) : NotificationRepository {
-    private val records = MutableStateFlow(initial)
+    private val records = MutableStateFlow(ordered(initial))
     override fun observeRecords(): Flow<List<NotificationRecord>> = records.asStateFlow()
 
     override suspend fun getByEventId(eventId: String): NotificationRecord? =
-        records.value.firstOrNull { it.envelope.eventId == eventId }
+        records.value
+            .filter { it.envelope.eventId == eventId }
+            .maxByOrNull { it.decision.decidedAtEpochMillis }
+
+    override suspend fun containsNotification(notificationKey: String): Boolean =
+        records.value.any { it.envelope.notificationKey == notificationKey }
 
     override suspend fun save(record: NotificationRecord) {
-        records.value = listOf(record) + records.value.filterNot {
-            it.envelope.notificationKey == record.envelope.notificationKey
-        }
+        records.value = ordered(
+            records.value.filterNot { it.envelope.notificationKey == record.envelope.notificationKey } + record,
+        )
     }
 
     override suspend fun clear() {
         records.value = emptyList()
     }
+
+    /**
+     * 与 [NotificationDao.observeAll] 的 `ORDER BY decidedAtEpochMillis DESC` 保持一致。
+     *
+     * [Record.decision] 的时间才是「决策时间」，派发顺序不代表它，所以不能靠插入顺序模拟。
+     */
+    private fun ordered(list: List<NotificationRecord>): List<NotificationRecord> =
+        list.sortedByDescending { it.decision.decidedAtEpochMillis }
 }

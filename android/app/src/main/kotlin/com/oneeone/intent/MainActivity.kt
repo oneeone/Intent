@@ -77,6 +77,7 @@ import com.oneeone.intent.ui.CorrectionScreen
 import com.oneeone.intent.ui.CustomScreen
 import com.oneeone.intent.ui.FeedbackScreen
 import com.oneeone.intent.ui.CompletedScreen
+import com.oneeone.intent.ui.ErrorScreen
 import com.oneeone.intent.ui.HelpScreen
 import com.oneeone.intent.ui.HomeScreen
 import com.oneeone.intent.ui.IntentTheme
@@ -147,7 +148,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val completedToday by mainViewModel.completedRecordsToday.collectAsStateWithLifecycle()
     val draft by mainViewModel.draft.collectAsStateWithLifecycle()
     val compiling by mainViewModel.compiling.collectAsStateWithLifecycle()
-    val message by mainViewModel.message.collectAsStateWithLifecycle()
+    val compileFailure by mainViewModel.compileFailure.collectAsStateWithLifecycle()
     val onboarded by mainViewModel.onboarded.collectAsStateWithLifecycle()
 
     // 重看引导时从头开始；上一次走过留下的位置全部作废，等页面重新上报
@@ -195,6 +196,8 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val aiCorrections by mainViewModel.aiCorrections.collectAsStateWithLifecycle()
     val cloudAiEnabled by mainViewModel.cloudAiEnabled.collectAsStateWithLifecycle()
     val retentionDays by mainViewModel.retentionDays.collectAsStateWithLifecycle()
+val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
+    val dataError by mainViewModel.dataError.collectAsStateWithLifecycle()
 
     // 通知访问权限要按真实状态判断：Fake 的健康状态里这一项恒为 true，
     // 但用户实际没勾过「通知使用权」，首页若照 Fake 显示就成了骗人的「保护中」。
@@ -391,7 +394,8 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 RuleCreateScreen(
                     draft = draft,
                     compiling = compiling,
-                    message = message,
+                    errorMessage = compileFailure?.message,
+                    errorRetryable = compileFailure?.retryable == true,
                     prefill = prefill,
                     onPropose = mainViewModel::proposeRule,
                     onSave = mainViewModel::saveDraft,
@@ -418,12 +422,14 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             ) { entry ->
                 val index = entry.arguments?.getInt("index") ?: -1
                 val record = records.getOrNull(index)
+                // 规则可能改过名：按这条判断的发生时刻去快照里取当时那一版
+                LaunchedEffect(record?.decision?.eventId) {
+                    mainViewModel.loadDetailRuleName(record)
+                }
                 InboxDetailScreen(
                     record = record,
                     onBack = { navController.popBackStack() },
-                    ruleName = record?.decision?.matchedRuleId?.let { id ->
-                        rules.firstOrNull { it.id == id }?.name
-                    },
+                    ruleName = detailRuleName,
                     ruleId = record?.decision?.matchedRuleId,
                     corrected = record?.let { correctedIds.contains(it.decision.eventId) } == true,
                     onCorrect = { toAction, reason, note ->
@@ -466,12 +472,30 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 )
             }
             composable("login") {
+                val codeRequest by mainViewModel.codeRequest.collectAsState()
+                val loginError by mainViewModel.loginError.collectAsState()
+                // 只有云端校验通过、身份真的换成这个号码了，才退回上一页
+                var submittedPhone by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(phone, submittedPhone) {
+                    val target = submittedPhone
+                    if (target != null && phone == target) {
+                        submittedPhone = null
+                        navController.popBackStack()
+                    }
+                }
                 LoginScreen(
-                    onSubmit = { phoneNumber ->
-                        mainViewModel.loginWithPhone(phoneNumber)
+                    codeRequest = codeRequest,
+                    loginError = loginError,
+                    onRequestCode = mainViewModel::requestLoginCode,
+                    onClearError = mainViewModel::clearLoginError,
+                    onSubmit = { phoneNumber, code ->
+                        submittedPhone = phoneNumber
+                        mainViewModel.submitLoginCode(phoneNumber, code)
+                    },
+                    onBack = {
+                        mainViewModel.clearLoginFeedback()
                         navController.popBackStack()
                     },
-                    onBack = { navController.popBackStack() },
                     onOpenPrivacy = { navController.navigate("profile/privacy") },
                 )
             }
@@ -504,9 +528,14 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             composable("profile/settings") {
                 SettingsScreen(
                     nickname = nickname,
+                    phone = phone,
                     cacheSizeMb = cacheSizeMb,
                     onClearCache = mainViewModel::clearCache,
-                    onLogout = mainViewModel::logout,
+                    // 退出后回「我的」：留在设置页会看着没反应
+                    onLogout = {
+                        mainViewModel.logout()
+                        navController.popBackStack()
+                    },
                     onOpenPrivacy = { navController.navigate("profile/privacy") },
                     onOpenPrivacySettings = { navController.navigate("profile/privacy/settings") },
                     onOpenHealth = { navController.navigate("health") },
@@ -543,7 +572,12 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 HealthScreen(
                     healthState = healthState,
                     onToggleProtection = mainViewModel::toggleProtection,
-                    onRefresh = mainViewModel::refreshHealth,
+                    // 重新检测时把权限读数一起刷新：这个值原本只在 ON_RESUME 更新，
+                    // 用户刚从系统设置回来再点检测，标题变了、明细行还停在旧值
+                    onRefresh = {
+                        accessGranted = hasNotificationAccess(uiContext)
+                        mainViewModel.refreshHealth()
+                    },
                     onBack = { navController.popBackStack() },
                     accessGranted = accessGranted,
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
@@ -551,6 +585,16 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
             }
         }
     }
+
+        // 数据层起不来时盖在最上层：讲清楚现在数据会落到哪、给「重新打开」和「先继续用」两个出口
+        val shownDataError = dataError
+        if (shownDataError != null) {
+            ErrorScreen(
+                error = shownDataError,
+                onRetry = { mainViewModel.retryDataLayer() },
+                onDismiss = { mainViewModel.dismissDataError() },
+            )
+        }
 
         // 启动画面叠在最上层，转完一圈后整层淡出，首页随之淡入
         if (showSplash || splashAlpha > 0.01f) {

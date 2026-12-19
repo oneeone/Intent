@@ -9,7 +9,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
+import com.oneeone.intent.data.InMemoryRuleSnapshotRepository
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.data.NotificationRepository
+import com.oneeone.intent.data.RuleRepository
+import com.oneeone.intent.data.RuleSnapshotRepository
 import com.oneeone.intent.feature.inbox.CorrectionReason
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.ConfidenceLevel
@@ -30,14 +34,20 @@ import com.oneeone.intent.notification.FakeNotificationSource
 import com.oneeone.intent.rule.RuleEngine
 import com.oneeone.intent.safety.RiskGuard
 import com.oneeone.intent.system.FakePlatformCapability
+import com.oneeone.intent.ui.AppError
 import com.oneeone.intent.ui.DefaultAccentHistory
 import com.oneeone.intent.ui.UiPalette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -53,9 +63,12 @@ private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 /** PRD 8 定的默认保留周期：5 天。 */
 const val DefaultRetentionDays = 5
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
+    // 真实 HealthState 归 A（第二周第 5 至 7 天），这里先用 core:system 的占位，
+// 只把页面侧的读数与错误兜底理清楚，不替 A 造一个「真状态」
     private val platformCapability = FakePlatformCapability()
     private val ruleEngine = RuleEngine()
     private val riskGuard = RiskGuard()
@@ -86,17 +99,109 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ),
     )
 
-    private val notificationRepository = InMemoryNotificationRepository(initial = buildInitialRecords())
-    private val ruleRepository = InMemoryRuleRepository(initial = seedRules)
+    // 数据层真身：每个账号一个 Room 库，切身份换一整套仓储；下面的 rawRecords / rules 跟着切。
+    private val accountStores = AccountStores(app)
 
+    /** 核心链路起不来时的说明；页面拿它出一个错误页，而不是白屏。 */
+    private val _dataError = MutableStateFlow<AppError?>(null)
+    val dataError = _dataError.asStateFlow()
+
+    private val repositories = MutableStateFlow(openRepositories("guest"))
+    private val notificationRepository: NotificationRepository get() = repositories.value.notifications
+    private val ruleRepository: RuleRepository get() = repositories.value.rules
+
+    /**
+* 详情页「命中规则」里显示的名字。
+     *
+     * 规则是可以改名的，通知又是几天前产生的，直接拿当前规则名会张冠李戴。
+     * 所以按这条判断的发生时刻去快照里取当时那一版；快照没有（历史从这一版才开始记）
+     * 才退回当前规则名，规则已被删除时留 null，页面自己写「规则已删除」。
+     */
+    private val _detailRuleName = MutableStateFlow<String?>(null)
+    val detailRuleName = _detailRuleName.asStateFlow()
+
+    fun loadDetailRuleName(record: NotificationRecord?) {
+        val ruleId = record?.decision?.matchedRuleId
+        if (ruleId == null) {
+            _detailRuleName.value = null
+            return
+        }
+        val decidedAt = record.decision.decidedAtEpochMillis
+        viewModelScope.launch {
+            val currentName = rules.value.firstOrNull { it.id == ruleId }?.name
+            _detailRuleName.value = resolveRuleNameAtDecision(
+                snapshots = repositories.value.snapshots,
+                ruleId = ruleId,
+                decidedAtEpochMillis = decidedAt,
+                currentName = currentName,
+            )
+        }
+    }
+// 登录页上的两条即时反馈：验证码有没有真的发出去、提交后云端怎么说
+    private val _codeRequest = MutableStateFlow(CodeRequestState())
+    val codeRequest: StateFlow<CodeRequestState> = _codeRequest.asStateFlow()
+    private val _loginError = MutableStateFlow<String?>(null)
+    val loginError: StateFlow<String?> = _loginError.asStateFlow()
+
+    /**
+     * 开库失败不再让应用直接崩：退回内存仓储先撑住界面，同时挂一条错误说明，
+     * 用户能看见「这次的记录不会保存」，也能点重试重新开一次。
+     */
+    private fun openRepositories(accountId: String, reopen: Boolean = false): AccountRepositories =
+        runCatching { if (reopen) accountStores.reopen(accountId) else accountStores.forAccount(accountId) }
+            .onFailure {
+                _dataError.value = AppError(
+                    title = "本地记录打不开",
+                    message = "这个账号的数据库没能打开，新增的规则和通知只会留在内存里，重启就没了。" +
+                        "可以先重试；一直失败的话，把 Intent 的本地数据清一次再进。",
+                    retryLabel = "重新打开",
+                )
+            }
+            .getOrElse { fallbackRepositories() }
+
+    private fun fallbackRepositories(): AccountRepositories = AccountRepositories(
+        rules = InMemoryRuleRepository(seedRules),
+        notifications = InMemoryNotificationRepository(),
+        snapshots = InMemoryRuleSnapshotRepository(),
+    )
+
+    /** 数据层抛出来的异常统一收口：只挂错误页，不让它继续往上冒到进程。 */
+    private fun onDataLayerFailure(cause: Throwable) {
+        if (_dataError.value != null) return
+        _dataError.value = AppError(
+            title = "本地记录打不开",
+            message = "这个账号的数据库读不出来，可能是文件损坏、目录不可写，或者版本对不上。" +
+                "接下来新增的规则和通知只留在内存里，重启就没了；可以先重试，" +
+                "一直失败就把 Intent 的本地数据清一次。",
+            retryLabel = "重新打开",
+        )
+    }
+
+    fun dismissDataError() {
+        _dataError.value = null
+    }
+
+    /** 用户点「重新打开」：把缓存里那个已经坏掉的库关掉再重新开一份，成功就把错误页撤掉。 */
+    fun retryDataLayer() {
+        val id = identity
+        _dataError.value = null
+        // 必须走 reopen：forAccount 会把上次那个坏实例原样还回来，第一次查询照样失败
+        val opened = openRepositories(id, reopen = true)
+        repositories.value = opened
+        // 仍然失败时 openRepositories 已经把错误页重新挂上了，这里不再重复加载
+        if (_dataError.value == null) loadIdentity(id)
+    }
     private val _draft = MutableStateFlow<RuleDraft?>(null)
     val draft = _draft.asStateFlow()
 
     private val _compiling = MutableStateFlow(false)
     val compiling = _compiling.asStateFlow()
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message = _message.asStateFlow()
+    /** 草稿生成的失败：给用户看的文案 + 是否值得重试。null 表示没有失败。 */
+    private val _compileFailure = MutableStateFlow<CompileFailure?>(null)
+    val compileFailure = _compileFailure.asStateFlow()
+
+    data class CompileFailure(val message: String, val retryable: Boolean)
 
     /** 登录态：null 表示未登录。仅本地演示，不接入真实账号体系。 */
     private val _nickname = MutableStateFlow(prefs.getString("nickname", null))
@@ -225,13 +330,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val healthState = platformCapability.healthState
 
-    val rules = ruleRepository.observeRules()
+    // 库坏了或打不开时，Room 的 Flow 会把异常抛进收集协程，直接把进程带走。
+    // 兜在内层：界面退成空列表、挂错误页，外层 repositories 还活着，重试换了仓储能接着收。
+    val rules = repositories.flatMapLatest { stores ->
+        stores.rules.observeRules().catch { onDataLayerFailure(it); emit(emptyList()) }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, seedRules)
 
     /** 当前身份：手机号，未登录时是 guest。每个身份各存一套记录、规则和完成状态。 */
     private var identity: String = prefs.getString("identity", null) ?: "guest"
 
-    // 收纳箱里左滑标记完成的记录：通知键 -> 完成时间
+    // 收纳箱里左滑标记完成的记录：通知键 -> 完成时间。
+    // 通知表（NotificationEntity）没有完成时间这一列，所以这一份仍按账号存在 prefs 里。
     private val completedAt = MutableStateFlow(LocalStore.decodeCompleted(prefs.getString("store_${identity}_completed", null)))
 
     /** 用户对判断的纠正，按账号各存一份；字段对齐 IF-08 的 CorrectionEvent。 */
@@ -248,13 +358,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _retentionDays = MutableStateFlow(prefs.getInt("retention_days", DefaultRetentionDays))
     val retentionDays = _retentionDays.asStateFlow()
 
-    private val rawRecords = notificationRepository.observeRecords()
+    private val rawRecords = repositories.flatMapLatest { stores ->
+        stores.notifications.observeRecords().catch { onDataLayerFailure(it); emit(emptyList()) }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // 列表按规则优先级从高到低排，同优先级再看时间（新的在前）
     val records = combine(
         rawRecords,
-        ruleRepository.observeRules(),
+        rules,
         completedAt,
         _retentionDays,
     ) { list, ruleList, done, days ->
@@ -344,11 +456,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun proposeRule(text: String) {
         if (text.isBlank()) {
-            _message.value = "先描述一下你希望怎么处理通知"
+            _compileFailure.value = CompileFailure("先描述一下你希望怎么处理通知", retryable = false)
             return
         }
         viewModelScope.launch {
             _compiling.value = true
+            _compileFailure.value = null
             when (val result = cloudGateway.compileRule(text)) {
                 is CloudResult.Success -> {
                     // 从 AI 页来的草稿，名字先用用户原话，确认页还能改
@@ -357,9 +470,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         result.value
                     }
-                    _message.value = null
                 }
-                is CloudResult.Failure -> _message.value = "草稿生成失败：${result.code}"
+                // 失败原因照契约里的 recoverable 分：可恢复的给重试，不可恢复的让人换说法
+                is CloudResult.Failure -> _compileFailure.value = CompileFailure(
+                    message = compileFailureMessage(result.code),
+                    retryable = result.recoverable,
+                )
             }
             _compiling.value = false
         }
@@ -400,7 +516,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ),
             )
             _draft.value = null
-            persistIdentity()
         }
     }
 
@@ -520,21 +635,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleRule(rule: Rule) {
         viewModelScope.launch {
             ruleRepository.save(rule.copy(enabled = !rule.enabled))
-            persistIdentity()
         }
     }
 
     fun deleteRule(id: String) {
         viewModelScope.launch {
             ruleRepository.delete(id)
-            persistIdentity()
         }
     }
 
     fun updateRule(rule: Rule) {
         viewModelScope.launch {
             ruleRepository.save(rule.copy(version = rule.version + 1))
-            persistIdentity()
         }
     }
 
@@ -542,7 +654,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveManualRule(rule: Rule) {
         viewModelScope.launch {
             ruleRepository.save(rule.copy(version = 1, enabled = true))
-            persistIdentity()
         }
     }
 
@@ -603,15 +714,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             notificationRepository.clear()
             completedAt.value = emptyMap()
             prefs.edit()
-                .putString(storeKey("records"), LocalStore.encodeRecords(emptyList()))
                 .putString(storeKey("completed"), LocalStore.encodeCompleted(emptyMap()))
                 .putBoolean(storeKey("cleared"), true)
                 .apply()
         }
-    }
-
-    fun consumeMessage() {
-        _message.value = null
     }
 
     /** 云端 AI 分类开关：关掉之后疑难通知只在本机判，正文不离开设备。 */
@@ -620,10 +726,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("cloud_ai", enabled).apply()
     }
 
-    /** 保留周期：1/5/30 天或 0（不自动清理）。超过周期的通知不再出现在收纳箱。 */
+    /** 保留周期：1/5/30 天或 0（不自动清理）。改了周期就立刻按新周期清一次，不等下次启动。 */
     fun setRetentionDays(days: Int) {
         _retentionDays.value = days
         prefs.edit().putInt("retention_days", days).apply()
+        viewModelScope.launch { pruneExpiredRecords(days) }
+    }
+
+    /**
+     * 保留周期真正生效：超过周期的通知和处理记录从内存与本机存储里删掉，而不只是在列表上过滤。
+     *
+     * 数据层目前只有 clear/save 两个写口，所以按「清掉再写回留下的那部分」实现；
+     * 等数据层提供按时间删除的方法后，这里换成一次调用即可，调用点不用改。
+     */
+    private suspend fun pruneExpiredRecords(days: Int = _retentionDays.value): Int {
+        if (days <= 0) return 0
+        val cutoff = System.currentTimeMillis() - days * DAY_MILLIS
+        val plan = planRetention(rawRecords.value, completedAt.value, cutoff)
+        if (!plan.changed) return 0
+        notificationRepository.clear()
+        plan.keptRecords.forEach { notificationRepository.save(it) }
+        completedAt.value = plan.keptCompleted
+        prefs.edit()
+            .putString(storeKey("completed"), LocalStore.encodeCompleted(plan.keptCompleted))
+            .apply()
+        return plan.removedCount
     }
 
     /** 导出用的整包 JSON：规则、判断记录和纠错记录各一段。 */
@@ -645,7 +772,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             completedAt.value = emptyMap()
             _corrections.value = emptyList()
             prefs.edit()
-                .putString(storeKey("records"), LocalStore.encodeRecords(emptyList()))
                 .putString(storeKey("completed"), LocalStore.encodeCompleted(emptyMap()))
                 .putString(storeKey("corrections"), LocalStore.encodeCorrections(emptyList()))
                 .putBoolean(storeKey("cleared"), true)
@@ -670,7 +796,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putString("phone", normalized).apply()
             return
         }
-        // 换身份前先把现在这份存进它自己的格子
+        // 换身份前把完成状态和纠错记录落到这个身份的格子里，记录和规则本来就在库里
         persistIdentity()
         persistProfile()
         loadIdentity(normalized)
@@ -679,41 +805,123 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("phone", normalized).apply()
     }
 
+    /** 点「获取验证码」：先让服务端下发，真的发出去了才开始倒计时。 */
+    fun requestLoginCode(phoneNumber: String) {
+        val phone = phoneNumber.trim()
+        if (!phone.matches(PHONE_PATTERN)) {
+            _codeRequest.value = CodeRequestState(error = "手机号得是 11 位")
+            return
+        }
+        _codeRequest.value = CodeRequestState(sending = true)
+        viewModelScope.launch {
+            _codeRequest.value = when (val result = cloudGateway.requestLoginCode(phone)) {
+                is CloudResult.Success -> CodeRequestState(sent = true)
+                is CloudResult.Failure -> CodeRequestState(error = loginCodeFailureMessage(result.code))
+            }
+        }
+    }
+
+    /** 提交验证码：云端校验通过才算登录；错了就留在登录页，不再无条件放行。 */
+    fun submitLoginCode(phoneNumber: String, code: String) {
+        val phone = phoneNumber.trim()
+        val value = code.trim()
+        if (!phone.matches(PHONE_PATTERN)) {
+            _loginError.value = "手机号得是 11 位"
+            return
+        }
+        if (!value.matches(CODE_PATTERN)) {
+            _loginError.value = "验证码是 6 位数字"
+            return
+        }
+        viewModelScope.launch {
+            when (val result = cloudGateway.loginWithCode(phone, value)) {
+                is CloudResult.Success -> {
+                    _loginError.value = null
+                    _codeRequest.value = CodeRequestState()
+                    loginWithPhone(phone)
+                }
+                is CloudResult.Failure -> _loginError.value = loginCodeFailureMessage(result.code)
+            }
+        }
+    }
+
+    /** 离开登录页时把发送态和报错清掉，下次进来是干净的。 */
+    fun clearLoginFeedback() {
+        _codeRequest.value = CodeRequestState()
+        _loginError.value = null
+    }
+
+    /** 用户重新输入就把上次的报错清掉，别让红字一直挂着。 */
+    fun clearLoginError() {
+        _loginError.value = null
+    }
+
     private fun storeKey(field: String, id: String = identity): String = "store_${id}_$field"
 
-    /** 把当前身份下的记录、规则、完成状态写进它自己的存储格。 */
+    /** 把当前身份下的完成状态和纠错记录存进它自己的格子；记录和规则在各自的库里，不用再抄一份。 */
     private fun persistIdentity() {
         prefs.edit()
-            .putString(storeKey("records"), LocalStore.encodeRecords(rawRecords.value))
-            .putString(storeKey("rules"), LocalStore.encodeRules(rules.value))
             .putString(storeKey("completed"), LocalStore.encodeCompleted(completedAt.value))
             .putString(storeKey("corrections"), LocalStore.encodeCorrections(_corrections.value))
             .apply()
     }
 
-    /** 切换到某个身份：把它的记录和规则装进内存，别的账号看不到。 */
+    /** 切换到某个身份：换一套 Room 仓储，别的账号的记录和规则在这个身份下读不到。 */
     private fun loadIdentity(id: String) {
-        val recordsJson = prefs.getString(storeKey("records", id), null)
-        val rulesJson = prefs.getString(storeKey("rules", id), null)
         val completedJson = prefs.getString(storeKey("completed", id), null)
-
         identity = id
         prefs.edit().putString("identity", id).apply()
 
-        val restoredRecords = recordsJson?.let(LocalStore::decodeRecords).orEmpty()
-        val restoredRules = rulesJson?.let(LocalStore::decodeRules).orEmpty()
-        val previousRuleIds = rules.value.map { it.id }
-        // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
-        val cleared = prefs.getBoolean(storeKey("cleared", id), false)
+        // 换身份同样走 openRepositories：这个账号的库打不开时，界面还是能进去，只是先落内存
+        val stores = openRepositories(id)
+        repositories.value = stores
         completedAt.value = LocalStore.decodeCompleted(completedJson)
         _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
+        // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
+        val cleared = prefs.getBoolean(storeKey("cleared", id), false)
+        // 播种只做一次：用户把规则全删了也是他的意思，下次启动不能又冒出来三条
+        val seeded = prefs.getBoolean(storeKey("seeded", id), false)
 
         viewModelScope.launch {
-            notificationRepository.clear()
-            restoredRecords.ifEmpty { if (cleared) emptyList() else buildInitialRecords() }
-                .forEach { notificationRepository.save(it) }
-            previousRuleIds.forEach { ruleRepository.delete(it) }
-            restoredRules.ifEmpty { seedRules }.forEach { ruleRepository.save(it) }
+            // Room 是懒打开：库坏了要等到第一次查询才炸，所以兜底放在这里，和切身份同一个出口
+            val opened = runCatching {
+                if (!seeded) {
+                    if (stores.rules.observeRules().first().isEmpty()) {
+                        seedRules.forEach { stores.rules.save(it) }
+                    }
+                    prefs.edit().putBoolean(storeKey("seeded", id), true).apply()
+                }
+                var current = stores.notifications.observeRecords().first()
+                // 这个账号的库还是空的、而且没清空过，才算首次，才灌示例数据
+                if (current.isEmpty() && !cleared) {
+                    current = buildInitialRecords()
+                    current.forEach { stores.notifications.save(it) }
+                }
+                // 保留周期与孤儿完成态一起收：通知按发布时间，完成态只跟着活下来的通知
+                val days = _retentionDays.value
+                val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
+                val plan = planRetention(current, LocalStore.decodeCompleted(completedJson), cutoff)
+                if (plan.changed) {
+                    stores.notifications.clear()
+                    plan.keptRecords.forEach { stores.notifications.save(it) }
+                    prefs.edit()
+                        .putString(storeKey("completed", id), LocalStore.encodeCompleted(plan.keptCompleted))
+                        .apply()
+                }
+                completedAt.value = plan.keptCompleted
+            }
+            if (opened.isFailure) {
+                _dataError.value = AppError(
+                    title = "本地记录打不开",
+                    message = "这个账号的数据库读不出来，可能是文件损坏或者版本对不上。" +
+                        "接下来新增的规则和通知只会留在内存里，重启就没了；" +
+                        "可以先重试，一直失败就把 Intent 的本地数据清一次。",
+                    retryLabel = "重新打开",
+                )
+                repositories.value = fallbackRepositories()
+                // 把坏掉的那份实例关掉并从缓存里拿掉，重试时才会真的重新开一份新的
+                accountStores.discard(id)
+            }
         }
     }
 
@@ -745,10 +953,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editor.apply()
     }
 
-    /** 登录后取回这个账号自己的名字和头像；第一次登录就沿用当前这份。 */
+    /** 登录后取回这个账号自己的名字和头像；没登录过就还是默认那位。 */
     private fun restoreProfile(id: String) {
         val savedName = prefs.getString(storeKey("nickname", id), null)?.takeIf { it.isNotBlank() }
-            ?: _nickname.value?.takeIf { it.isNotBlank() }
             ?: "Intent 用户"
         val savedAvatar = prefs.getInt(storeKey("avatar", id), _avatar.value)
         val savedPath = prefs.getString(storeKey("avatar_path", id), null)
@@ -782,13 +989,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateAvatar(index: Int) {
+        // 名字和头像挂在账号上，没登录就没地方存，界面会先把人送去登录页
+        if (_phone.value == null) return
         _avatar.value = index
         _avatarImagePath.value = null
-        prefs.edit().putInt("avatar", index).remove("avatar_path").apply()
+        prefs.edit()
+            .putInt("avatar", index).remove("avatar_path")
+            .putInt(storeKey("avatar"), index).remove(storeKey("avatar_path"))
+            .apply()
     }
 
     /** 从相册选一张图，裁成正方形存到本机，之后一直用这张。 */
     fun setAvatarFromGallery(uri: Uri) {
+        if (_phone.value == null) return
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -817,15 +1030,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (saved != null) {
                 _avatarImagePath.value = saved
-                prefs.edit().putString("avatar_path", saved).apply()
+                prefs.edit()
+                    .putString("avatar_path", saved)
+                    .putString(storeKey("avatar_path"), saved)
+                    .apply()
             }
         }
     }
 
     fun rename(newName: String) {
+        // 同上：名称属于账号，未登录的本地身份不提供改名
+        if (_phone.value == null) return
         val value = newName.trim().ifBlank { "Intent 用户" }
         _nickname.value = value
-        prefs.edit().putString("nickname", value).apply()
+        prefs.edit().putString("nickname", value).putString(storeKey("nickname"), value).apply()
     }
 
     fun setDailyDigest(enabled: Boolean) {
@@ -834,7 +1052,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        // 退出前把这一个账号的记录、规则、名字、头像都存进它自己的格子
+        // 退出前把这个账号的完成状态、纠错记录、名字和头像落到它自己的格子里
         persistIdentity()
         persistProfile()
         _phone.value = null
@@ -936,3 +1154,53 @@ data class CustomEntry(
     val detail: String,
     val at: String,
 )
+
+/**
+ * 解释页要显示的规则名：优先取决策时刻那一版快照，取不到再退回当前规则名。
+ *
+ * 抽成挂起函数而不是写在 ViewModel 里，是为了用内存版快照仓储直接跑单测。
+ */
+internal suspend fun resolveRuleNameAtDecision(
+    snapshots: RuleSnapshotRepository,
+    ruleId: String,
+    decidedAtEpochMillis: Long,
+    currentName: String?,
+): String? = snapshots.latestSnapshotBefore(ruleId, decidedAtEpochMillis)?.rule?.name ?: currentName
+/**
+ * 云端失败码到用户能读懂的一句话。
+ *
+ * 文案按「用户下一步能做什么」分，不按服务端错误分类分：能重试的说重试，登不上的说重新登录，
+ * 读不懂的让他换个说法。未知码原样带出来，便于对着契约排查。
+ */
+internal fun compileFailureMessage(code: String): String = when (code) {
+    "UNAUTHORIZED", "AUTH_REQUIRED", "TOKEN_EXPIRED" -> "登录状态失效了，重新登录后再试"
+    "TIMEOUT", "MODEL_TIMEOUT", "NETWORK_ERROR", "UNAVAILABLE", "SERVICE_UNAVAILABLE" -> "连不上云端，检查网络后重试"
+    "RATE_LIMITED" -> "请求太频繁，等一会儿再试"
+    "BAD_REQUEST", "VALIDATION_ERROR", "INVALID_TEXT", "SCHEMA_INVALID" -> "这句话没读懂，换个说法试试"
+    "SCHEMA_UNSUPPORTED" -> "和服务端的版本对不上，更新应用后再试"
+    "REDACTION_REQUIRED" -> "这段描述里有不方便上传的内容，换个说法试试"
+    "CONTENT_TOO_LARGE" -> "这段话太长了，精简一下再试"
+    "MODEL_OUTPUT_INVALID" -> "云端这次没生成可用的草稿，再试一次"
+    "INTERNAL_ERROR" -> "云端出错了，稍后再试"
+    else -> "草稿生成失败：$code"
+}
+
+private val PHONE_PATTERN = Regex("^1\\d{10}$")
+private val CODE_PATTERN = Regex("^\\d{6}$")
+
+/** 登录页的验证码发送状态：正在发、发出去了、或者发失败的原因。 */
+data class CodeRequestState(
+    val sending: Boolean = false,
+    val sent: Boolean = false,
+    val error: String? = null,
+)
+
+/** 验证码链路的失败原因：错误码由服务端给，这里只负责说人话。 */
+internal fun loginCodeFailureMessage(code: String): String = when (code) {
+    "CODE_INVALID" -> "验证码不对，或者已经过期了"
+    "CODE_EXPIRED" -> "验证码过期了，重新获取一条"
+    "PHONE_INVALID" -> "这个手机号看起来不对"
+    "RATE_LIMITED" -> "发得太频繁了，过一会儿再试"
+    "NETWORK_UNAVAILABLE", "MODEL_TIMEOUT", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR" -> "连不上云端，检查一下网络再试"
+    else -> "登录没成功，再试一次"
+}

@@ -39,11 +39,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oneeone.intent.CodeRequestState
 import kotlinx.coroutines.delay
 
 @Composable
 fun LoginScreen(
-    onSubmit: (String) -> Unit,
+    codeRequest: CodeRequestState,
+    loginError: String?,
+    onRequestCode: (String) -> Unit,
+    onClearError: () -> Unit,
+    onSubmit: (String, String) -> Unit,
     onBack: () -> Unit,
     onOpenPrivacy: () -> Unit,
     modifier: Modifier = Modifier,
@@ -54,6 +59,11 @@ fun LoginScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var agreed by remember { mutableStateOf(true) }
 
+    // 真的发出去了才开始倒计时；发送失败不倒计时，用户马上能重试
+    LaunchedEffect(codeRequest.sent) {
+        if (codeRequest.sent) countdown = 60
+    }
+
     LaunchedEffect(countdown) {
         if (countdown > 0) {
             delay(1000)
@@ -62,7 +72,7 @@ fun LoginScreen(
     }
 
     val phoneReady = phone.length == 11
-    val canSubmit = phoneReady && code.length >= 4
+    val canSubmit = phoneReady && code.length == 6
 
     Column(modifier = modifier.fillMaxSize()) {
         SubPageHeader("登录", onBack)
@@ -81,6 +91,7 @@ fun LoginScreen(
                 onValueChange = {
                     phone = it.filter(Char::isDigit).take(11)
                     error = null
+                    onClearError()
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("手机号") },
@@ -108,6 +119,7 @@ fun LoginScreen(
                     onValueChange = {
                         code = it.filter(Char::isDigit).take(6)
                         error = null
+                        onClearError()
                     },
                     modifier = Modifier.weight(1f),
                     label = { Text("验证码") },
@@ -127,10 +139,10 @@ fun LoginScreen(
                 Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = {
-                        countdown = 60
                         error = null
+                        onRequestCode(phone)
                     },
-                    enabled = phoneReady && countdown == 0,
+                    enabled = phoneReady && countdown == 0 && !codeRequest.sending,
                     modifier = Modifier.height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -142,29 +154,43 @@ fun LoginScreen(
                     elevation = null,
                 ) {
                     Text(
-                        text = if (countdown > 0) "${countdown}s" else "获取验证码",
+                        text = when {
+                            codeRequest.sending -> "发送中"
+                            countdown > 0 -> "${countdown}s"
+                            else -> "获取验证码"
+                        },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
             }
-            if (error != null) {
+            val message = codeRequest.error ?: loginError ?: error
+            if (message != null) {
                 Spacer(Modifier.height(10.dp))
-                Text(error!!, fontSize = 12.sp, color = AlertOrange)
+                Text(message, fontSize = 12.sp, color = AlertOrange)
+            } else if (codeRequest.sent) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "验证码已发出，5 分钟内有效。演示环境用 123456",
+                    fontSize = 11.sp,
+                    color = TextSecondary,
+                )
             }
             Spacer(Modifier.height(24.dp))
             Button(
                 onClick = {
                     if (!phoneReady) {
                         error = "手机号需要 11 位"
-                    } else if (code.length < 4) {
-                        error = "请先填写验证码"
+                    } else if (code.length != 6) {
+                        error = "验证码是 6 位数字"
                     } else if (!agreed) {
                         error = "请先勾选同意隐私协议"
                     } else {
-                        onSubmit(phone)
+                        error = null
+                        onSubmit(phone, code)
                     }
                 },
+                enabled = canSubmit,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(

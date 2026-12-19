@@ -34,6 +34,7 @@ interface RuleRepository {
 interface NotificationRepository {
     fun observeRecords(): Flow<List<NotificationRecord>>
     suspend fun getByEventId(eventId: String): NotificationRecord?
+    suspend fun containsNotification(notificationKey: String): Boolean
     suspend fun save(record: NotificationRecord)
     suspend fun clear()
 }
@@ -43,26 +44,57 @@ interface NotificationRepository {
 |---|---|
 | `observeRecords()` | 返回全量通知记录流，按决策时间倒序，最新在前 |
 | `getByEventId(eventId)` | 按事件 ID 反查单条记录，未命中返回 `null`。同时存在多条时取决策时间最新的一条 |
+| `containsNotification(notificationKey)` | 该通知是否已落库。供去重链路在内存缓存清空后（进程重启、监听服务重建）判断是否处理过。接口带默认实现，扫全量流；`Room` 与 `InMemory` 覆盖成按主键单点查询 |
 | `save(record)` | 按 `notificationKey` 去重写入。同一条通知重投时 `eventId` 可能变化，但 `notificationKey` 稳定，因此以后者为准 |
 | `clear()` | 清空全部记录，用于设置页的「清空收纳箱」 |
 
 `getByEventId` 的语义边界需要说明：它是按事件反查，不是按通知反查。同一通知被系统重投后，旧记录会被 `save` 按 `notificationKey` 覆盖，旧 `eventId` 随之失效，用该 `eventId` 调用本方法返回 `null`。这是去重策略的直接后果，不属于异常。界面侧若持有列表项实时刷新的 `eventId`，不会遇到这种情况。
 
+## RuleSnapshotRepository
+
+规则版本历史。只在保存规则成功后写入，不参与匹配，也不跟随规则删除。
+
+```kotlin
+interface RuleSnapshotRepository {
+    fun observeHistory(ruleId: String): Flow<List<RuleSnapshot>>
+    suspend fun getSnapshot(ruleId: String, version: Int): RuleSnapshot?
+    suspend fun latestSnapshot(ruleId: String): RuleSnapshot?
+    suspend fun latestSnapshotBefore(ruleId: String, beforeEpochMillis: Long): RuleSnapshot?
+    suspend fun record(snapshot: RuleSnapshot)
+}
+```
+
+| 方法 | 语义 |
+|---|---|
+| `observeHistory(ruleId)` | 该规则的全部快照，按 `version` 降序，同版本再按 `savedAtEpochMillis` 降序 |
+| `getSnapshot(ruleId, version)` | 取指定版本，未命中返回 `null` |
+| `latestSnapshot(ruleId)` | 取版本号最大的一条 |
+| `latestSnapshotBefore(ruleId, beforeEpochMillis)` | 取该规则在给定时刻（含）之前最近保存的一条快照，不存在返回 `null`。排序按 `savedAtEpochMillis` 降序，同一毫秒内再按 `version` 降序；用于还原某条通知决策当时生效的规则，解释页与纠错页使用 |
+| `record(snapshot)` | 写入一条快照。`(ruleId, version)` 已存在时整体覆盖，不并列两条 |
+
+`RuleSnapshot` 是 `Rule` 加 `savedAtEpochMillis`，主键语义为 `(ruleId, version)`。同一版本重复保存时覆盖，是为了避免「版本号没涨、内容被改过」的规则在历史里出现两份互相矛盾的同版本记录。
+
+写快照由 `SnapshottingRuleRepository` 装饰器完成，包在 `RuleRepository` 外面：先落当前规则，再写快照。写快照失败不影响规则本身，结果是当前规则是新版、历史少一条；反过来「历史有、当前没有」更难解释。两次写不在同一事务里，事务收口留给 `B-W3-02`。
+
+`version` 由调用方递增（`MainViewModel.updateRule` 是 `rule.copy(version = rule.version + 1)`），`SnapshottingRuleRepository` 只照抄传入的 `Rule`，不替调用方改版本号。原地 `save` 同一个 `version` 会覆盖该版本的快照，表现为历史没有新增一条，这一点符合主键语义。
+
+删除规则不级联删除快照，`rule_snapshots` 没有外键。历史一旦产生就不再变动，这是回溯的前提。
+
 ## 两种实现
 
 | 实现 | 用途 | 数据存活 |
 |---|---|---|
-| `InMemoryRuleRepository` / `InMemoryNotificationRepository` | C 的 Fake 基线与单元测试 | 进程内存，重启即失 |
-| `RoomRuleRepository` / `RoomNotificationRepository` | 正式数据层 | Room 数据库 |
+| `InMemoryRuleRepository` / `InMemoryNotificationRepository` / `InMemoryRuleSnapshotRepository` | C 的 Fake 基线与单元测试 | 进程内存，重启即失 |
+| `RoomRuleRepository` / `RoomNotificationRepository` / `RoomRuleSnapshotRepository` | 正式数据层 | Room 数据库 |
 
-两者行为必须一致：排序规则、去重键、空值处理都对齐。C 在 Fake 上开发，切到 Room 时不应出现行为差异。
+两者行为必须一致：排序规则、去重键、空值处理都对齐。C 在 Fake 上开发，切到 Room 时不应出现行为差异。快照的排序与覆盖规则集中在 `RuleSnapshotHistory`，两条实现共用同一份逻辑，避免各写一遍 SQL 与列表操作。
 
 ## 当前边界
 
 - 还没有分页。C 已确认首批数据量不大，暂不需要；后续若需要，新增方法而不是改 `observeRecords` 签名
 - 规则列表按启用状态筛选由 C 在界面层完成，DAO 不提供该过滤
-- 还没有按条件查询。`B-W2-02` 要加「规则快照、历史查询」，届时会新增方法，本文档同步更新
-- 数据库版本当前为 3，`rules` 与 `notifications` 两张表。迁移在 `B-W3-02` 补齐
+- 快照查询只做规则维度：按 `ruleId` 列历史、按 `(ruleId, version)` 取单条、取最新、取给定时刻之前最近一条。C 确认界面按规则看历史，不做全局时间轴，因此不提供按时间段列快照列表、分页与自定义排序；快照条数少，全量返回
+- 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移与统一入口 `buildIntentDatabase` 已就绪，app 侧接入在 `#42`；迁移的自动化验证与 schema 资产入库放到 `B-W3-02`
 
 ## W1-D3 确认结果
 

@@ -325,6 +325,8 @@ fun InboxScreen(
         }
 
         if (filtered.isEmpty()) {
+            // 一条都没有，和「筛掉了」不是一回事：前者要引导去开保护，后者要说清是筛没了
+            val narrowed = filter != InboxFilter.ALL || pickedApp != null || pickedDate != null
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -343,9 +345,34 @@ fun InboxScreen(
                     )
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("这里还没有通知", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                Text(
+                    text = if (narrowed) "这个筛选下没有通知" else "这里还没有通知",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary,
+                )
                 Spacer(Modifier.height(6.dp))
-                Text("被裁决过的通知会按结果归档到这里", fontSize = 12.sp, color = TextSecondary)
+                Text(
+                    text = if (narrowed) "换个应用、结果或日期再试试" else "被裁决过的通知会按结果归档到这里",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                )
+                if (narrowed) {
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .border(1.dp, StrokeSoft, RoundedCornerShape(50))
+                            .clickable {
+                                filter = InboxFilter.ALL
+                                pickedApp = null
+                                pickedDate = null
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text("看全部", fontSize = 12.sp, color = BrandIndigo, fontWeight = FontWeight.Medium)
+                    }
+                }
             }
         } else {
             // 按自然日分段：不同日期进来的通知各自归组，不混在一条流水里

@@ -157,6 +157,64 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/InvalidCredentials"
+  /api/v1/auth/code:
+    post:
+      operationId: requestLoginCode
+      summary: 请求登录验证码
+      description: |
+        服务端生成 6 位验证码，按配置的短信通道下发（控制台 / 邮件 / 云短信）。
+        同一手机号 60 秒内只能请求一次，验证码 5 分钟过期，每天最多 10 条。
+        通道未配置时返回 503，客户端提示「连不上云端」并允许重试。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SmsCodeRequest"
+      responses:
+        "202":
+          description: 已受理，验证码已（或已尝试）下发
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: 请求过于频繁
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/auth/login-sms:
+    post:
+      operationId: loginWithCode
+      summary: 手机号 + 验证码登录
+      description: |
+        校验验证码，通过则签发令牌；验证码错误或过期返回 401 CODE_INVALID / CODE_EXPIRED，
+        同一手机号连续输错 5 次锁定 10 分钟（429）。
+        未注册的手机号在验证码通过后自动建号。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SmsLoginRequest"
+      responses:
+        "200":
+          description: 登录成功并返回令牌
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: 输错次数过多，暂时锁定
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/users:
     get:
       operationId: listUsers
@@ -463,6 +521,24 @@ components:
           type: string
         password:
           type: string
+    SmsCodeRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          pattern: "^1\\d{10}$"
+          example: "13800000000"
+    SmsLoginRequest:
+      type: object
+      required: [phone, code]
+      properties:
+        phone:
+          type: string
+          pattern: "^1\\d{10}$"
+        code:
+          type: string
+          pattern: "^\\d{6}$"
     AuthEnvelope:
       allOf:
         - $ref: "#/components/schemas/EnvelopeBase"

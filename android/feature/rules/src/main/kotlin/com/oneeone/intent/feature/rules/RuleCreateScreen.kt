@@ -47,9 +47,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oneeone.intent.model.DayOfWeek
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.RuleDraft
+import com.oneeone.intent.model.RuleExceptions
+import com.oneeone.intent.model.TimeWindow
 
 private val BrandIndigo: Color
     get() = Color(com.oneeone.intent.feature.common.PaletteFlags.accentArgb)
@@ -77,7 +80,8 @@ private val examples = listOf(
 fun RuleCreateScreen(
     draft: RuleDraft?,
     compiling: Boolean,
-    message: String?,
+    errorMessage: String? = null,
+    errorRetryable: Boolean = false,
     prefill: String? = null,
     onPropose: (String) -> Unit,
     onSave: (RuleDraft) -> Unit,
@@ -124,7 +128,8 @@ fun RuleCreateScreen(
                     text = text,
                     onTextChange = { text = it },
                     compiling = compiling,
-                    message = message,
+                    errorMessage = errorMessage,
+                    errorRetryable = errorRetryable,
                     onPropose = { onPropose(text) },
                 )
                 2 -> StepTwo(
@@ -177,7 +182,8 @@ private fun StepOne(
     text: String,
     onTextChange: (String) -> Unit,
     compiling: Boolean,
-    message: String?,
+    errorMessage: String?,
+    errorRetryable: Boolean,
     onPropose: () -> Unit,
 ) {
     Text("规则设定", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
@@ -190,6 +196,8 @@ private fun StepOne(
         modifier = Modifier.fillMaxWidth().height(120.dp),
         placeholder = { Text("例如：所有外卖优惠通知静默收纳，不要打扰我") },
         shape = RoundedCornerShape(14.dp),
+        // 生成中锁住输入：草稿是按这句话算出来的，中途改字会让确认页和原话对不上
+        enabled = !compiling,
     )
     Spacer(Modifier.height(14.dp))
     Text("常见说法", fontSize = 12.sp, color = TextSecondary)
@@ -201,15 +209,28 @@ private fun StepOne(
                 .padding(bottom = 8.dp)
                 .background(CardBg, RoundedCornerShape(12.dp))
                 .border(1.dp, DividerSoft, RoundedCornerShape(12.dp))
-                .clickable { onTextChange(example) }
+                .clickable(enabled = !compiling) { onTextChange(example) }
                 .padding(12.dp),
         ) {
             Text(example, fontSize = 13.sp, color = TextPrimary)
         }
     }
-    if (message != null) {
-        Spacer(Modifier.height(6.dp))
-        Text(message, fontSize = 12.sp, color = AlertOrange)
+    if (errorMessage != null) {
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = errorMessage,
+                fontSize = 12.sp,
+                color = AlertOrange,
+                modifier = Modifier.weight(1f),
+            )
+            // 只有「换个时候再试就好」的失败才给重试，登录失效之类重试也没用
+            if (errorRetryable && !compiling) {
+                TextButton(onClick = onPropose) {
+                    Text("重试", fontSize = 13.sp, color = BrandIndigo)
+                }
+            }
+        }
     }
     Spacer(Modifier.height(16.dp))
     Button(
@@ -243,6 +264,11 @@ private fun StepTwo(
     var packages by remember(draft) { mutableStateOf(draft.packageNames) }
     var customCategory by remember { mutableStateOf("") }
     var name by remember(draft) { mutableStateOf(draft?.name ?: "") }
+    // 草案里的关键词、时段和例外都要能看见、能改：模型说了什么，用户就得在确认前核对到。
+    var keywords by remember(draft) { mutableStateOf(draft.keywords) }
+    var timeWindow by remember(draft) { mutableStateOf(draft.timeWindow) }
+    var showKeywordInput by remember { mutableStateOf(false) }
+    var showTimeWindow by remember { mutableStateOf(false) }
 
     Text("确认草稿", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
     Spacer(Modifier.height(6.dp))
@@ -313,7 +339,54 @@ private fun StepTwo(
         }
 
         Spacer(Modifier.height(12.dp))
-        DetailLine("关键词", if (draft.keywords.isEmpty()) "未指定" else draft.keywords.joinToString())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("关键词", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { showKeywordInput = true }) {
+                Text("＋ 添加", fontSize = 12.sp, color = BrandIndigo)
+            }
+        }
+        if (keywords.isEmpty()) {
+            Text("未指定关键词，只按分类和应用匹配", fontSize = 12.sp, color = TextSecondary)
+        } else {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                keywords.forEach { keyword ->
+                    EditableChip(text = "$keyword ✕") { keywords = keywords - keyword }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { showTimeWindow = true }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("生效时段", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = timeWindow?.let(::timeWindowSummary) ?: "不限时段",
+                fontSize = 12.sp,
+                color = if (timeWindow == null) TextSecondary else BrandIndigo,
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("例外（命中就放行）", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (draft.exceptions.isEmpty) "无" else exceptionsSummary(draft.exceptions),
+                fontSize = 12.sp,
+                color = if (draft.exceptions.isEmpty) TextSecondary else TextPrimary,
+            )
+        }
 
         Spacer(Modifier.height(12.dp))
         // 适用应用做成一个框，点开选；以后接应用授权后直接读系统清单
@@ -413,10 +486,11 @@ private fun StepTwo(
                     categories = selectedCategories,
                     packageNames = packages,
                     keywords = (
-                        draft.keywords +
+                        keywords +
                             listOfNotNull(customCategory.trim().takeIf { it.isNotEmpty() })
                         ).toSet(),
                     priority = (priorityText.toIntOrNull() ?: draft.priority).coerceIn(0, 100),
+                    timeWindow = timeWindow,
                 ),
             )
         },
@@ -492,7 +566,220 @@ private fun StepTwo(
             },
         )
     }
+
+    if (showKeywordInput) {
+        var input by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showKeywordInput = false },
+            title = { Text("加一个关键词", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it.take(12) },
+                    singleLine = true,
+                    placeholder = { Text("比如：优惠券", color = TextSecondary) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val value = input.trim()
+                        if (value.isNotEmpty()) keywords = keywords + value
+                        input = ""
+                        showKeywordInput = false
+                    },
+                ) {
+                    Text("添加", color = BrandIndigo)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showKeywordInput = false }) {
+                    Text("取消", color = TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showTimeWindow) {
+        var startText by remember(timeWindow) {
+            mutableStateOf(timeWindow?.let { minuteLabel(it.startMinute) } ?: "23:00")
+        }
+        var endText by remember(timeWindow) {
+            mutableStateOf(timeWindow?.let { minuteLabel(it.endMinute) } ?: "07:00")
+        }
+        var days by remember(timeWindow) { mutableStateOf(timeWindow?.days.orEmpty()) }
+        val start = parseMinute(startText)
+        val end = parseMinute(endText)
+        val valid = start != null && end != null && start != end
+        AlertDialog(
+            onDismissRequest = { showTimeWindow = false },
+            title = { Text("生效时段", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TimeField(value = startText, label = "开始", onChange = { startText = it })
+                        TimeField(value = endText, label = "结束", onChange = { endText = it })
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("适用哪天", fontSize = 12.sp, color = TextSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DayOfWeek.entries.forEach { day ->
+                            val checked = day in days
+                            EditableChip(
+                                text = dayLabel(day),
+                                selected = checked,
+                            ) { days = if (checked) days - day else days + day }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = if (valid) {
+                            "不在这个时段的通知不改变处理结果，原样放行"
+                        } else {
+                            "写成 08:00 这样的格式，开始和结束不能相同"
+                        },
+                        fontSize = 11.sp,
+                        color = if (valid) TextSecondary else AlertOrange,
+                        lineHeight = 16.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (start != null && end != null) {
+                            timeWindow = TimeWindow(startMinute = start, endMinute = end, days = days)
+                        }
+                        showTimeWindow = false
+                    },
+                ) {
+                    Text("完成", color = if (valid) BrandIndigo else TextSecondary)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        timeWindow = null
+                        showTimeWindow = false
+                    },
+                ) {
+                    Text("不限时段", color = TextSecondary)
+                }
+            },
+        )
+    }
 }
+
+/** 可点的圆角小标签：关键词和星期都用它。 */
+@Composable
+private fun EditableChip(
+    text: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) BrandIndigo else Color(0xFFF3F5FA))
+            .border(1.dp, if (selected) BrandIndigo else DividerSoft, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            color = if (selected) Color.White else TextPrimary,
+        )
+    }
+}
+
+@Composable
+private fun TimeField(
+    value: String,
+    label: String,
+    onChange: (String) -> Unit,
+) {
+    Column {
+        Text(label, fontSize = 12.sp, color = TextSecondary)
+        Spacer(Modifier.height(6.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = { raw ->
+                // 只留数字和冒号，最多 "23:59"
+                onChange(raw.filter { it.isDigit() || it == ':' }.take(5))
+            },
+            singleLine = true,
+            textStyle = TextStyle(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+            ),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            modifier = Modifier.width(96.dp),
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xFFF3F5FA), RoundedCornerShape(10.dp))
+                        .border(1.dp, DividerSoft, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { innerTextField() }
+            },
+        )
+    }
+}
+
+/** 分钟数 → "08:30"，用于回填输入框和展示摘要。 */
+private fun minuteLabel(minute: Int): String =
+    "${(minute / 60).toString().padStart(2, '0')}:${(minute % 60).toString().padStart(2, '0')}"
+
+/** "08:30" → 分钟数；格式不对返回 null，调用方据此拦住无效时段。 */
+internal fun parseMinute(text: String): Int? {
+    val parts = text.trim().split(":")
+    if (parts.size != 2) return null
+    val hour = parts[0].toIntOrNull() ?: return null
+    val minute = parts[1].toIntOrNull() ?: return null
+    if (hour !in 0..23 || minute !in 0..59 || parts[1].length != 2) return null
+    return hour * 60 + minute
+}
+
+private fun dayLabel(day: DayOfWeek): String = when (day) {
+    DayOfWeek.MONDAY -> "一"
+    DayOfWeek.TUESDAY -> "二"
+    DayOfWeek.WEDNESDAY -> "三"
+    DayOfWeek.THURSDAY -> "四"
+    DayOfWeek.FRIDAY -> "五"
+    DayOfWeek.SATURDAY -> "六"
+    DayOfWeek.SUNDAY -> "日"
+}
+
+internal fun timeWindowSummary(window: TimeWindow): String {
+    val range = "${minuteLabel(window.startMinute)}-${minuteLabel(window.endMinute)}"
+    if (window.days.isEmpty() || window.days.size == DayOfWeek.entries.size) return "每天 $range"
+    val ordered = window.days.sortedBy { it.ordinal }
+    val contiguous = ordered.withIndex().all { (index, day) ->
+        index == 0 || day.ordinal == ordered[index - 1].ordinal + 1
+    }
+    val label = if (contiguous && ordered.size >= 3) {
+        "周${dayLabel(ordered.first())}至周${dayLabel(ordered.last())}"
+    } else {
+        ordered.joinToString("、") { "周${dayLabel(it)}" }
+    }
+    return "$label $range"
+}
+
+internal fun exceptionsSummary(exceptions: RuleExceptions): String = buildList {
+    if (exceptions.packageNames.isNotEmpty()) add("排除 ${exceptions.packageNames.size} 个应用")
+    if (exceptions.keywords.isNotEmpty()) add("排除关键词 ${exceptions.keywords.joinToString("、")}")
+    if (exceptions.categories.isNotEmpty()) add("排除 ${exceptions.categories.size} 个分类")
+    if (exceptions.titleKeywords.isNotEmpty()) add("排除标题 ${exceptions.titleKeywords.joinToString("、")}")
+}.joinToString("；")
 
 private fun categoryName(category: NotificationCategory): String = when (category) {
     NotificationCategory.OTP -> "验证码"

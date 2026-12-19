@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.oneeone.intent.model.HealthState
 import com.oneeone.intent.model.VerificationLevel
 import com.oneeone.intent.notification.NotificationAccessController
+import com.oneeone.intent.notification.NotificationProtectionPreference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,13 +31,16 @@ class AndroidSystemCapabilityProbe(context: Context) : SystemCapabilityProbe {
 
     override fun snapshot(protectionEnabled: Boolean): SystemCapabilitySnapshot {
         val listenerStatus = accessController.currentStatus()
+        // A connected NotificationListenerService is authoritative evidence that Android
+        // accepted notification access. Settings propagation can lag the service callback.
+        val accessGranted = listenerStatus.accessGranted || listenerStatus.listenerConnected
         val postingGranted = canPostNotifications(appContext)
         val channelBlocked = notificationManager.isProxyAlertChannelBlocked()
         val policyGranted = notificationManager.isNotificationPolicyAccessGranted
         val limitations = buildList {
             add("AOSP 不支持通知到达前静音；当前只能在通知监听回调后处理")
             add("系统能力仅完成 API 探测，项目无真机，仍需设备验证")
-            if (listenerStatus.accessGranted && !listenerStatus.listenerConnected) {
+            if (protectionEnabled && accessGranted && !listenerStatus.listenerConnected) {
                 add("通知访问已授权，但监听服务尚未连接；保护已安全暂停")
             }
             if (!policyGranted) add("未授予勿扰策略权限，无法调整系统勿扰策略")
@@ -46,7 +50,7 @@ class AndroidSystemCapabilityProbe(context: Context) : SystemCapabilityProbe {
 
         return SystemCapabilitySnapshot(
             protectionEnabled = protectionEnabled,
-            notificationAccessGranted = listenerStatus.accessGranted,
+            notificationAccessGranted = accessGranted,
             policyAccessGranted = policyGranted,
             notificationPostingGranted = postingGranted,
             listenerConnected = listenerStatus.listenerConnected,
@@ -63,14 +67,17 @@ class AndroidPlatformCapability(
     private val probe: SystemCapabilityProbe,
     private val proxyAlertPublisher: ProxyAlertPublisher,
     initialProtectionEnabled: Boolean = false,
+    private val persistProtection: (Boolean) -> Unit = {},
+    private val readProtection: (() -> Boolean)? = null,
 ) : PlatformCapability {
-    constructor(
-        context: Context,
-        initialProtectionEnabled: Boolean = false,
-    ) : this(
+    constructor(context: Context) : this(context, NotificationProtectionPreference(context))
+
+    private constructor(context: Context, preference: NotificationProtectionPreference) : this(
         probe = AndroidSystemCapabilityProbe(context),
         proxyAlertPublisher = AndroidProxyAlertPublisher(context),
-        initialProtectionEnabled = initialProtectionEnabled,
+        initialProtectionEnabled = preference.enabled,
+        persistProtection = preference::setEnabled,
+        readProtection = { preference.enabled },
     )
 
     private val initialSnapshot = probe.snapshot(initialProtectionEnabled)
@@ -86,24 +93,24 @@ class AndroidPlatformCapability(
     )
     override val healthState: StateFlow<HealthState> = mutableHealthState.asStateFlow()
 
+    init {
+        if (initialProtectionEnabled && !initialSnapshot.notificationAccessGranted) persistProtection(false)
+    }
+
     override suspend fun refreshHealth() {
-        mutableHealthState.value = HealthStateReducer.reduce(
-            probe.snapshot(mutableProtectionEnabled.value),
-        )
+        val requested = mutableProtectionEnabled.value && readProtection?.invoke() != false
+        val detected = probe.snapshot(requested)
+        updateProtection(requested && detected.notificationAccessGranted, detected)
     }
 
     override suspend fun setProtectionEnabled(enabled: Boolean): CapabilityResult {
         val detected = probe.snapshot(enabled)
         if (enabled && !detected.notificationAccessGranted) {
-            mutableProtectionEnabled.value = false
-            mutableHealthState.value = HealthStateReducer.reduce(
-                detected.copy(protectionEnabled = false),
-            )
+            updateProtection(false, detected)
             return CapabilityResult.Failure("请先授予通知访问权限", recoverable = true)
         }
 
-        mutableProtectionEnabled.value = enabled
-        mutableHealthState.value = HealthStateReducer.reduce(detected)
+        updateProtection(enabled, detected)
         return if (enabled && !detected.listenerConnected) {
             CapabilityResult.Failure("通知监听服务尚未连接，已进入安全暂停", recoverable = true)
         } else {
@@ -111,8 +118,22 @@ class AndroidPlatformCapability(
         }
     }
 
+    private fun updateProtection(enabled: Boolean, detected: SystemCapabilitySnapshot) {
+        if (mutableProtectionEnabled.value != enabled) {
+            persistProtection(enabled)
+            mutableProtectionEnabled.value = enabled
+        }
+        mutableHealthState.value = HealthStateReducer.reduce(detected.copy(protectionEnabled = enabled))
+    }
+
     override suspend fun publishProxyAlert(request: ProxyAlertRequest): CapabilityResult {
         refreshHealth()
+        if (!protectionEnabled.value || !healthState.value.listenerConnected) {
+            return CapabilityResult.Failure("保护已暂停或监听未连接", recoverable = true)
+        }
+        if (!healthState.value.notificationAccessGranted) {
+            return CapabilityResult.Failure("通知访问权限不可用", recoverable = true)
+        }
         if (!healthState.value.notificationPostingGranted) {
             return CapabilityResult.Failure("通知发送权限不可用", recoverable = true)
         }

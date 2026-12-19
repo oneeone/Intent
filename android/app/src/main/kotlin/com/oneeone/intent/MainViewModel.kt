@@ -25,9 +25,11 @@ import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleDraft
 import com.oneeone.intent.network.CloudResult
 import com.oneeone.intent.network.MockCloudGateway
+import com.oneeone.intent.notification.NotificationAccessController
 import com.oneeone.intent.notification.FakeNotificationScenario
 import com.oneeone.intent.notification.FakeNotificationSource
 import com.oneeone.intent.notification.NotificationEventBus
+import com.oneeone.intent.notification.NotificationProtectionPreference
 import com.oneeone.intent.processing.IngressProcessingResult
 import com.oneeone.intent.processing.NotificationIngressProcessor
 import com.oneeone.intent.safety.RiskGuard
@@ -65,10 +67,9 @@ const val DefaultRetentionDays = 5
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
-    private val platformCapability = AndroidPlatformCapability(
-        context = app,
-        initialProtectionEnabled = prefs.getBoolean("protection", true),
-    )
+    private val platformCapability = AndroidPlatformCapability(app)
+    private val notificationAccess = NotificationAccessController(app)
+    private val notificationProtection = NotificationProtectionPreference(app)
     private val localDecisionService = LocalDecisionService()
     private val decisionActionExecutor = DecisionActionExecutor(platformCapability)
     private val riskGuard = RiskGuard()
@@ -104,7 +105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val notificationIngressProcessor by lazy(LazyThreadSafetyMode.NONE) {
         NotificationIngressProcessor(
             notificationRepository = notificationRepository,
-            rulesProvider = { rules.value },
+            rulesProvider = { ruleRepository.observeRules().first() },
             decide = localDecisionService::decide,
         )
     }
@@ -204,6 +205,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Restore stored notification keys before consuming queued system callbacks.
             restoringIdentity.join()
             NotificationEventBus.events.collect { envelope ->
+                val health = platformCapability.healthState.value
+                if (!platformCapability.protectionEnabled.value ||
+                    !health.notificationAccessGranted || !health.listenerConnected ||
+                    !notificationProtection.accepts(envelope.postedAtEpochMillis)
+                ) return@collect
+
                 val owner = identity
                 try {
                     val result = notificationIngressProcessor.process(envelope)
@@ -228,9 +235,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        // 监听服务连接/断开时立即重算健康状态，避免健康页显示过期结果。
         viewModelScope.launch {
-            NotificationEventBus.connectionState.collect { platformCapability.refreshHealth() }
+            NotificationEventBus.connectionState.collect { refreshNotificationHealth() }
+        }
+        viewModelScope.launch {
+            notificationAccess.observeAccessChanges().collect { refreshNotificationHealth() }
         }
         // 主题偏好：白天/夜间 + 主色，进应用即生效
         UiPalette.dark = prefs.getBoolean("theme_dark", false)
@@ -381,24 +390,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleProtection() {
         viewModelScope.launch {
+            refreshNotificationHealth()
             val enabled = !platformCapability.protectionEnabled.value
+            if (!enabled) NotificationEventBus.discardPending()
             when (val result = platformCapability.setProtectionEnabled(enabled)) {
-                CapabilityResult.Success -> {
-                    prefs.edit().putBoolean("protection", enabled).apply()
-                }
-                is CapabilityResult.Failure -> {
-                    // 监听暂未连接时仍保留“已开启”意图，连接恢复后会自动进入运行态。
-                    val persisted = platformCapability.protectionEnabled.value
-                    prefs.edit().putBoolean("protection", persisted).apply()
-                    _message.value = result.reason
-                }
+                CapabilityResult.Success -> Unit
+                is CapabilityResult.Failure -> _message.value = result.reason
                 is CapabilityResult.Unsupported -> _message.value = result.reason
             }
         }
     }
 
     fun refreshHealth() {
-        viewModelScope.launch { platformCapability.refreshHealth() }
+        viewModelScope.launch {
+            refreshNotificationHealth()
+            val health = platformCapability.healthState.value
+            if (platformCapability.protectionEnabled.value &&
+                health.notificationAccessGranted && !health.listenerConnected
+            ) {
+                try {
+                    notificationAccess.requestReconnect()
+                } catch (_: SecurityException) {
+                    // Permission can be revoked between the probe and the rebind request.
+                    refreshNotificationHealth()
+                }
+            }
+        }
+    }
+
+    fun reconnectNotificationListener() {
+        viewModelScope.launch {
+            refreshNotificationHealth()
+            val health = platformCapability.healthState.value
+            if (!health.notificationAccessGranted) {
+                _message.value = "请先授予通知访问权限"
+            } else if (!health.listenerConnected) {
+                _message.value = try {
+                    notificationAccess.requestReconnect()
+                    "已请求系统重连，等待监听服务连接"
+                } catch (_: SecurityException) {
+                    "系统未接受重连请求，请检查通知访问权限"
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshNotificationHealth() {
+        platformCapability.refreshHealth()
+        if (!platformCapability.protectionEnabled.value) NotificationEventBus.discardPending()
     }
 
     fun proposeRule(text: String) {

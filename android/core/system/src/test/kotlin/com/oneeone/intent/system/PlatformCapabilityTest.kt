@@ -140,4 +140,39 @@ class PlatformCapabilityTest {
         assertEquals(AppRunState.DANGER_PAUSED, capability.healthState.value.appState)
         assertTrue(result is CapabilityResult.Failure && result.recoverable)
     }
+
+    @Test
+    fun `transient disconnect resumes but permission revoke requires a new opt in`() = runBlocking {
+        var detected = snapshot(enabled = true)
+        var persisted = true
+        val capability = AndroidPlatformCapability(
+            probe = SystemCapabilityProbe { enabled -> detected.copy(protectionEnabled = enabled) },
+            proxyAlertPublisher = FakeProxyAlertPublisher(),
+            initialProtectionEnabled = persisted,
+            persistProtection = { persisted = it },
+            readProtection = { persisted },
+        )
+        detected = detected.copy(listenerConnected = false)
+        capability.refreshHealth()
+        assertEquals(AppRunState.DANGER_PAUSED, capability.healthState.value.appState)
+        assertTrue(persisted)
+
+        detected = detected.copy(listenerConnected = true)
+        capability.refreshHealth()
+        assertEquals(AppRunState.DEGRADED, capability.healthState.value.appState)
+
+        // Revocation can be observed before the listener disconnect callback arrives.
+        detected = detected.copy(notificationAccessGranted = false)
+        capability.refreshHealth()
+        assertEquals(AppRunState.UNCONFIGURED, capability.healthState.value.appState)
+        assertTrue(capability.healthState.value.listenerConnected)
+        assertFalse(persisted)
+
+        detected = detected.copy(notificationAccessGranted = true)
+        capability.refreshHealth()
+        assertEquals(AppRunState.READY_PAUSED, capability.healthState.value.appState)
+        assertEquals(CapabilityResult.Success, capability.setProtectionEnabled(true))
+        assertTrue(persisted)
+        assertEquals(AppRunState.DEGRADED, capability.healthState.value.appState)
+    }
 }

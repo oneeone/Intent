@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,7 @@ import com.oneeone.intent.system.AndroidProxyAlertPublisher
 import com.oneeone.intent.system.DecisionExecutionResult
 import com.oneeone.intent.system.DecisionExecutionStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -91,6 +93,96 @@ class NotificationClosureTest {
         } finally {
             notifications.cancelAll()
             shell("cmd notification disallow_listener $listener")
+        }
+    }
+
+    @Test
+    fun revokeAndGrantAgainKeepsProtectionPausedUntilUserEnables() {
+        assertTrue(prefs.edit().clear()
+            .putBoolean("onboarded", true)
+            .putBoolean("store_guest_cleared", true)
+            .commit())
+        shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        shell("cmd notification allow_listener $listener")
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("已暂停")
+                enableProtection()
+                val nonce = UUID.randomUUID().toString().take(8)
+                val before = "W2D5-$nonce-otp-before"
+                post(before, "otp test message")
+                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(before) }
+
+                shell("cmd notification disallow_listener $listener")
+                waitForLabel("未授权")
+                assertFalse(prefs.getBoolean("protection", true))
+                val revoked = "W2D5-$nonce-otp-revoked"
+                post(revoked, "otp test message")
+
+                shell("cmd notification allow_listener $listener")
+                compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("已暂停")
+                assertFalse(prefs.getBoolean("protection", true))
+                val paused = "W2D5-$nonce-otp-paused"
+                post(paused, "otp test message")
+                compose.waitForIdle()
+
+                enableProtection()
+                val recovered = "W2D5-$nonce-otp-recovered"
+                post(recovered, "otp test message")
+                compose.waitUntil(timeoutMillis = 15_000) { completedExecution(recovered) }
+                assertEquals(DecisionExecutionStatus.PUBLISHED, storedExecution(recovered).second.status)
+                val storedTitles = LocalStore.decodeRecords(prefs.getString("store_guest_records", "[]") ?: "[]")
+                    .map { it.envelope.title }
+                assertFalse("A notification posted without access was stored", revoked in storedTitles)
+                assertFalse("A notification posted during the pause was stored", paused in storedTitles)
+            }
+        } finally {
+            notifications.cancelAll()
+            shell("cmd notification disallow_listener $listener")
+        }
+    }
+
+    @Test
+    fun disconnectedListenerShowsRecoveryOnHealthScreen() {
+        assertTrue(prefs.edit().clear()
+            .putBoolean("onboarded", true)
+            .putBoolean("store_guest_cleared", true)
+            .commit())
+        shell("cmd notification allow_listener $listener")
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { activity ->
+                compose.waitUntil(timeoutMillis = 20_000) { NotificationEventBus.connectionState.value }
+                waitForLabel("已暂停")
+                enableProtection()
+
+                // Feed the same connection states as the listener callbacks while access stays granted.
+                activity.onActivity { NotificationEventBus.setConnected(false) }
+                waitForLabel("已自动暂停")
+                compose.onNodeWithText("查看原因").performClick()
+                waitForLabel("尝试重连监听")
+                compose.onNodeWithText("监听服务已断开，连接恢复后继续保护。").assertIsDisplayed()
+                assertTrue(prefs.getBoolean("protection", false))
+
+                activity.onActivity { NotificationEventBus.setConnected(true) }
+                waitForLabel("降级运行")
+                compose.onNodeWithText("尝试重连监听").assertDoesNotExist()
+            }
+        } finally {
+            shell("cmd notification disallow_listener $listener")
+        }
+    }
+
+    private fun enableProtection() {
+        compose.onNodeWithText("开启保护").performClick()
+        waitForLabel("降级运行")
+        assertTrue(prefs.getBoolean("protection", false))
+    }
+
+    private fun waitForLabel(text: String) {
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

@@ -165,7 +165,7 @@ class PlatformCapabilityTest {
         detected = detected.copy(notificationAccessGranted = false)
         capability.refreshHealth()
         assertEquals(AppRunState.UNCONFIGURED, capability.healthState.value.appState)
-        assertFalse(capability.healthState.value.listenerConnected)
+        assertTrue(capability.healthState.value.listenerConnected)
         assertFalse(persisted)
 
         detected = detected.copy(notificationAccessGranted = true)

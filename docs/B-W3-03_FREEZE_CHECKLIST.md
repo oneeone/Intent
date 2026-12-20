@@ -1,0 +1,106 @@
+# B-W3-03 本地核心冻结清单（草稿）
+
+> 状态：草稿。`#46`（`a85487b`）、`#67`（`5626f42`）、`#75`（`c9a2de9`）已获全部 reviewer 通过、待合入；合入后把下面的「待回填」补成 main 上的合并提交 SHA。
+
+## 1. 范围
+
+本地核心 = 纯 JVM 决策三件套 + 数据层：
+
+| 模块 | 冻结内容 |
+| --- | --- |
+| `:core:model` | `NotificationEnvelope`、`Rule`、`RuleDraft`、`DecisionResult`、`RuleSnapshot`、`CloudSuggestion`（IF-01/02/03/04/08 的 Kotlin 映射） |
+| `:core:rule` | `RuleEngine`：条件匹配、冲突排序、时间窗与例外 |
+| `:core:safety` | `RiskGuard`：五类保护及其覆盖顺序 |
+| `:core:decision` | `LocalDecisionService`（RuleEngine→RiskGuard 编排）、`CloudSuggestionDecision`（云端建议边界）、`RuleDraftAssembler`（确认门）、`CloudClassificationOutcome`（失败码收口） |
+| `:core:data` | Room v4（`rules` / `notifications` / `rule_snapshots`）、`IntentMigrations`、Repository 接口与 Room/InMemory 两套实现、`SnapshottingRuleRepository` 事务 |
+
+不在本地核心范围：`:core:notification`、`:core:system`（A），`:feature:*` 客户端（C），`server/`（D）。
+
+## 2. 契约版本（IF-02/03/04/06/08）
+
+| 接口 | 名称 | 状态 | 样例 / 文档 |
+| --- | --- | --- | --- |
+| IF-02 | Rule | 已冻结 | `contracts/schemas/rule.schema.json`（`timeWindow.days` 语义随 `#67` 更正为「窗口开始日」，见 §3.2） |
+| IF-03 | DecisionResult | 已冻结 | `contracts/examples/decision-result.json`、`contracts/schemas/reason-codes.md` |
+| IF-04 | RuleDraft | 已冻结 | `contracts/schemas/rule-draft.schema.json` |
+| IF-06 | Repository | 已冻结 | `contracts/schemas/repository.md`（`#75` 后补：规则与快照同一 Room 事务、schema 资产入库、复合索引边界） |
+| IF-08 | CorrectionEvent | 已冻结 | `contracts/schemas/correction-event.schema.json` |
+
+## 3. 决策语义
+
+### 3.1 规则匹配与冲突
+- 只考虑 `enabled = true` 的规则；每条规则依次过「例外 → 时间窗 → 普通条件」，例外命中即整条跳过；
+- 普通条件：包名、类别、关键词中**已设置**的条件同时满足（AND），三者全空视为不匹配；
+- 冲突排序固定为 `priority` 降序 → `version` 降序 → `id` 升序，取第一条；
+- 没有启用规则命中：`DEFAULT_POLICY` + `PROTECT` + `NO_RULE_PROTECTED`。
+
+### 3.2 时间窗
+- 区间左闭右开 `[startMinute, endMinute)`；`endMinute < startMinute` 表示跨午夜，命中条件 `nowMinute >= startMinute || nowMinute < endMinute`；
+- `days` 为空表示每天；
+- `days` 表示**窗口开始日**：跨午夜窗口的后半天（`nowMinute < endMinute`）按前一天的星期判定，`days=[FRIDAY]` 的 22:00–07:00 覆盖周五 22:00 至周六 06:59，周六 07:00 起不命中（`#67` 更正，`rule.schema.json` 已同步）；
+- 不跨午夜的窗口按触发当天判定。
+
+### 3.3 原因码
+- `LOCAL_RULE`：`LOCAL_RULE_MATCHED` / `LOCAL_RULE_TIME_WINDOW` / `LOCAL_RULE_WITH_EXCEPTIONS`（时间窗与例外同时存在时归 `TIME_WINDOW`）；
+- `DEFAULT_POLICY`：`NO_RULE_PROTECTED`；
+- `SAFETY_POLICY`（`RiskGuard` 判定顺序）：`FIELDS_MISSING_PROTECTED`（标题正文都空）→ `OTP_PROTECTED`（`categoryHint == OTP` 或信号含 OTP）→ `FINANCE_PROTECTED`（`categoryHint == FINANCE` 或信号含 BANK_CARD / AMOUNT）→ `LOW_CONFIDENCE_PROTECTED`（LOW 且动作不是 PROTECT）→ `HIGH_RISK_PROTECTED`（风险 ≥ HIGH 且动作不是 PROTECT）；覆盖时保留 `matchedRuleId`，用时钟重打 `decidedAtEpochMillis`；
+- `CLOUD_SUGGESTION` 白名单六个：`OTP_PROTECTED`、`FINANCE_PROTECTED`、`HUMAN_MESSAGE`、`LOGISTICS`、`PROMOTION`、`UNKNOWN_PROTECTED`（旧 `FINANCE` 不再产生）。
+
+### 3.4 云端建议边界（`#46`）
+- 入口：`CloudSuggestionDecision.decide(envelope, rules, suggestion, cloudLatencyMillis)` 与 `decide(envelope, rules, outcome: CloudClassificationOutcome)`；
+- 本地命中规则（`LOCAL_RULE`）时直接返回本地结论，云端建议不覆盖；
+- `suggestion = null` 或 `outcome = Failed(code)`（五个失败码 `MODEL_TIMEOUT`、`RATE_LIMITED`、`SERVICE_UNAVAILABLE`、`MODEL_OUTPUT_INVALID`、`NETWORK_UNREACHABLE` 以及未知码）→ 走本地结论，`latencyMillis` 保持本地值；
+- 无本地规则且云端有建议：候选 `source = CLOUD_SUGGESTION`、`latencyMillis = cloudLatencyMillis`；过 `RiskGuard` 前把云端 category 里的 OTP/FINANCE 并进通知副本（任一端 OTP 即 OTP，其次 FINANCE），`envelope` 本身不改；
+- 云端的低置信度、高风险建议同样受 `RiskGuard` 约束。
+
+### 3.5 规则草稿确认门（`#46`）
+- `RuleDraftAssembler.assemble(draft, id, version = 1, enabled = true, confirmedByUser: Boolean)`，`confirmedByUser` 无默认值、必须显式传入；
+- 只有 `draft.requiresConfirmation && confirmedByUser` 都为 true 才组装；`id`、`version` 本地生成；确认后的规则可被下一条通知命中（`RuleDraftConfirmationFlowTest` 6 条）。
+
+## 4. 数据层
+
+- 数据库版本 4。`rules`（PK `id`，索引 `priority`、`enabled`）、`notifications`（PK `notificationKey`，索引 `decidedAtEpochMillis`、`eventId`、`matchedRuleId`）、`rule_snapshots`（PK `(ruleId, version)`，索引 `savedAtEpochMillis`）；
+- 迁移链 `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`：v1 九列 rules → v2 加时间窗/例外七列（默认 NULL / ''）→ v3 加 `notifications` 表与 rules 两索引 → v4 加 `rule_snapshots` 表，升级前的规则不补历史快照；
+- schema 资产：`android/core/data/schemas/com.oneeone.intent.data.IntentDatabase/{1,2,3,4}.json`（identityHash 见 `docs/B-W3-02_migration_perf.md`）；
+- 统一入口 `buildIntentDatabase(context, name = "intent.db", allowDestructiveFallback = false)`，始终挂 `IntentMigrations.ALL`；
+- 写规则：`SnapshottingRuleRepository.save(rule)` 在 `inTransaction` 里执行 `delegate.save(rule)` 与 `snapshots.record(RuleSnapshot(rule, now()))`；Room 装配（`AccountStores.open`）传 `database.withTransaction`，内存仓储与单测走默认直接执行；
+- 快照读：`observeHistory(ruleId)` 按 `version DESC, savedAt DESC`；`getSnapshot(ruleId, version)`；`latestSnapshot(ruleId)` 取版本最大；`latestSnapshotBefore(ruleId, before)` 取 `savedAt <= before` 且 `savedAt DESC, version DESC` 第一条；`record` 覆盖 `(ruleId, version)`；
+- 去重：`NotificationRepository.containsNotification(notificationKey)`（`#41`）；重复通知不重复处理由 processing 层（A）调用；
+- 已知边界：`rule_snapshots` 只有 `savedAtEpochMillis` 单列索引，`(ruleId, savedAtEpochMillis)` 复合索引未加；不做分页；快照只按规则维度查。
+
+## 5. 演示数据
+
+- `MainViewModel.seedRules` 3 条：
+  - `seed-family` 家人消息必达：`HUMAN_MESSAGE`，`PROTECT`，priority 90；
+  - `seed-logistics` 物流进度提醒：`LOGISTICS`，`ALERT`，priority 60；
+  - `seed-promotion` 促销通知安静收纳：`PROMOTION`，keywords `优惠`/`促销`，`ARCHIVE`，priority 40。
+- `FakeNotificationSource.samples(now)` 6 条：登录安全验证（OTP）、账户交易提醒（FINANCE）、包裹状态更新（LOGISTICS）、新消息（HUMAN_MESSAGE）、限时优惠（PROMOTION）、空标题空正文（UNKNOWN）；`postedAt` 取入参 `now`，演示时用固定值；
+- 「恢复演示数据」（C-W3-02）：同一 Room 事务内清空并重建当前账号的规则、通知，事务成功后更新完成态、纠错与偏好；不动账号与登录状态。
+
+## 6. 性能基线
+
+2026-12-19 本机 JVM（Windows、JDK 17、`--offline`）实测，`RuleDecisionPerformanceTest`：200 条规则、预热 200 次、采样 500 次，单次 `LocalDecisionService.decide(envelope, rules)`：
+
+| 场景 | avg | p50 | p95 | p99 | 吞吐 |
+| --- | --- | --- | --- | --- | --- |
+| 命中（200 条中 10 条匹配） | 26.7 µs | 18.6 µs | 27.7 µs | 61.3 µs | 37,393 次/秒 |
+| 不命中（默认保护） | 9.8 µs | 9.6 µs | 11.0 µs | 11.8 µs | 101,889 次/秒 |
+
+只含本地裁决（`RuleEngine` + `RiskGuard`），不含网络、云端与 Room；演示报告里本地裁决 P95 与包含网络的端云耗时分列（`#75` 里 D 的意见）。
+
+## 7. 验证基线
+
+- 本地纯 JVM：`:core:model:test :core:rule:test :core:safety:test :core:decision:test`（全过；`#46`/`#67` 合入后 `:core:decision:test` 48 条，含基准 1 条；`:core:rule:test` 26 条）；
+- CI：Android CI `verify`（含 `:core:decision:test`、`testDebugUnitTest`、`lintDebug`、`assembleDebug`）；`data-migration-emulator`（Android 34 模拟器，`:core:data:connectedDebugAndroidTest` 3 条迁移用例）；
+- 真机与厂商 ROM 行为不在本地核心验证范围，仍标 `DEVICE_REQUIRED`。
+
+## 8. 变更规则
+
+- 冻结后共享语义（匹配、排序、时间窗、原因码、RiskGuard 顺序、云端建议边界、确认门、数据库结构）不再口头修改；需要改动时必须同步改 schema/样例、契约文档与测试，并同步 C、D；
+- 冻结后仅接受 P0/P1 缺陷修复。
+
+## 9. 待回填
+
+- 基线提交 SHA：`#46` / `#67` / `#75` 合入后填 main 上的 merge commit；
+- 端云联调结果（B-W2-03）：等 A 的 `#37` / `#39` / `#40` / `#47` 合入后补；
+- 复合索引（可选）：若 C 要求则排 v5 迁移（`MIGRATION_4_5` + `5.json` + 迁移测试）。

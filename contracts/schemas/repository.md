@@ -74,7 +74,7 @@ interface RuleSnapshotRepository {
 
 `RuleSnapshot` 是 `Rule` 加 `savedAtEpochMillis`，主键语义为 `(ruleId, version)`。同一版本重复保存时覆盖，是为了避免「版本号没涨、内容被改过」的规则在历史里出现两份互相矛盾的同版本记录。
 
-写快照由 `SnapshottingRuleRepository` 装饰器完成，包在 `RuleRepository` 外面：先落当前规则，再写快照。写快照失败不影响规则本身，结果是当前规则是新版、历史少一条；反过来「历史有、当前没有」更难解释。两次写不在同一事务里，事务收口留给 `B-W3-02`。
+写快照由 `SnapshottingRuleRepository` 装饰器完成，包在 `RuleRepository` 外面：先落当前规则，再写快照。Room 装配（`AccountStores.open`）给装饰器传 `inTransaction = { block -> database.withTransaction { block() } }`，两次写在同一事务里，任一失败整体回滚，不会出现「规则是新版、历史少一条」的撕裂；内存仓储与单元测试走默认实现（直接执行、不开启事务），写快照失败时规则本身仍有效。
 
 `version` 由调用方递增（`MainViewModel.updateRule` 是 `rule.copy(version = rule.version + 1)`），`SnapshottingRuleRepository` 只照抄传入的 `Rule`，不替调用方改版本号。原地 `save` 同一个 `version` 会覆盖该版本的快照，表现为历史没有新增一条，这一点符合主键语义。
 
@@ -94,7 +94,8 @@ interface RuleSnapshotRepository {
 - 还没有分页。C 已确认首批数据量不大，暂不需要；后续若需要，新增方法而不是改 `observeRecords` 签名
 - 规则列表按启用状态筛选由 C 在界面层完成，DAO 不提供该过滤
 - 快照查询只做规则维度：按 `ruleId` 列历史、按 `(ruleId, version)` 取单条、取最新、取给定时刻之前最近一条。C 确认界面按规则看历史，不做全局时间轴，因此不提供按时间段列快照列表、分页与自定义排序；快照条数少，全量返回
-- 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移与统一入口 `buildIntentDatabase` 已就绪，app 侧接入在 `#42`；迁移的自动化验证与 schema 资产入库放到 `B-W3-02`
+- 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移与统一入口 `buildIntentDatabase` 已就绪，app 侧接入在 `#42`；四个版本的 schema 资产（`android/core/data/schemas/com.oneeone.intent.data.IntentDatabase/{1,2,3,4}.json`）与 `IntentDatabaseMigrationTest` 按 `B-W3-02`（#75）入库，CI 的 `data-migration-emulator` 在 Android 34 模拟器上执行 v1/v2/v3 → v4 的迁移测试
+- `rule_snapshots` 目前只有 `savedAtEpochMillis` 单列索引，`(ruleId, savedAtEpochMillis)` 复合索引尚未添加（`latestSnapshotBefore` 按 `ruleId + savedAt <=` 查，快照很多时会退化为扫该规则的分区）；需要时随下一次数据库版本升级补，不单独改 v4 结构
 
 ## W1-D3 确认结果
 

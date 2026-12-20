@@ -194,10 +194,10 @@ class NotificationClosureTest {
 
     private fun lookupExecution(title: String): Pair<String, DecisionExecutionResult>? {
         val json = prefs.getString("store_guest_records", null) ?: return null
-        val eventId = LocalStore.decodeRecords(json).singleOrNull { it.envelope.title == title }
-            ?.envelope?.eventId ?: return null
-        val execution = LocalStore.decodeDecisionExecutions(json)[eventId] ?: return null
-        return eventId to execution
+        val notificationKey = LocalStore.decodeRecords(json).singleOrNull { it.envelope.title == title }
+            ?.envelope?.notificationKey ?: return null
+        val execution = LocalStore.decodeDecisionExecutions(json)[notificationKey] ?: return null
+        return notificationKey to execution
     }
 
     private fun post(tag: String, text: String) {

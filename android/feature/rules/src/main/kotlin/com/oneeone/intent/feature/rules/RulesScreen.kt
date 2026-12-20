@@ -22,12 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -43,13 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.feature.common.IntentEmptyState
+import com.oneeone.intent.feature.common.actionIcon
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.Rule
 
@@ -98,6 +93,8 @@ fun RulesScreen(
     var filter by remember { mutableStateOf(RuleFilter.ALL) }
     // 点「＋」先问一句走哪种方式：说一句话生成，还是手动填字段
     var showCreateChooser by remember { mutableStateOf(false) }
+    // 删除不可恢复，先弹一次确认，避免手指扫过卡片右下角就把规则删了
+    var pendingDelete by remember { mutableStateOf<Rule?>(null) }
     val visibleRules = when (filter) {
         RuleFilter.ALL -> rules
         RuleFilter.ENABLED -> rules.filter { it.enabled }
@@ -181,7 +178,7 @@ fun RulesScreen(
                         hitCount = hitCounts[rule.id] ?: 0,
                         onOpen = { onEditRule(rule) },
                         onToggle = { onToggleRule(rule) },
-                        onDelete = { onDeleteRule(rule.id) },
+                        onDelete = { pendingDelete = rule },
                         modifier = if (index == 0) {
                             Modifier.onGloballyPositioned { onAnchor("rules.card", it.boundsInRoot()) }
                         } else {
@@ -219,6 +216,31 @@ fun RulesScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showCreateChooser = false }) { Text("取消", color = TextSecondary) }
+            },
+        )
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = CardBg,
+            title = { Text("删除这条规则？", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary) },
+            text = {
+                Text(
+                    "「${target.name}」删除后不再参与判断，也不能恢复。",
+                    fontSize = 13.sp,
+                    color = TextSecondary,
+                    lineHeight = 19.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    onDeleteRule(target.id)
+                }) { Text("确认删除", color = AlertOrange) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消", color = TextSecondary) }
             },
         )
     }
@@ -334,14 +356,6 @@ private fun RuleCard(
             }
         }
     }
-}
-
-private fun actionIcon(action: DecisionAction): ImageVector = when (action) {
-    DecisionAction.PROTECT -> Icons.Filled.Lock
-    DecisionAction.ALERT -> Icons.Filled.Notifications
-    DecisionAction.ARCHIVE -> Icons.AutoMirrored.Filled.List
-    DecisionAction.SILENCE -> Icons.Filled.Star
-    DecisionAction.DEFER -> Icons.Filled.CheckCircle
 }
 
 private fun conditionSummary(rule: Rule): String {

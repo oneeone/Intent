@@ -808,12 +808,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreDemoData() {
         viewModelScope.launch {
             val id = identity
+            val stores = repositories.value
+            // 库内清空与重建同一事务：失败时原数据回滚，偏好与界面状态也不动
             val done = runCatching {
-                val stores = repositories.value
-                stores.notifications.clear()
-                stores.rules.observeRules().first().forEach { stores.rules.delete(it.id) }
-                seedRules.forEach { stores.rules.save(it) }
-                buildInitialRecords().forEach { stores.notifications.save(it) }
+                restoreDemoDataInStores(
+                    stores = stores,
+                    seedRules = seedRules,
+                    initialRecords = buildInitialRecords(),
+                )
+            }
+            if (done.isSuccess) {
                 completedAt.value = emptyMap()
                 _corrections.value = emptyList()
                 prefs.edit()
@@ -824,11 +828,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .putStringSet("ai_corrections", emptySet())
                     .putStringSet("corrected_ids", emptySet())
                     .apply()
+                _demoResetMessage.value = "演示数据已恢复"
+            } else {
+                _demoResetMessage.value = "恢复失败，请检查本机存储后再试"
             }
-            _demoResetMessage.value = done.fold(
-                onSuccess = { "演示数据已恢复" },
-                onFailure = { "恢复失败，请检查本机存储后再试" },
-            )
         }
     }
 

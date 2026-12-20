@@ -20,10 +20,16 @@ run_phase() {
 }
 
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.oneeone.intent.NotificationClosureTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.oneeone.intent.NotificationBatchTest
 ./gradlew :app:installDebug :app:installDebugAndroidTest
 run_phase storeEnabledProtectionAndProcessedNotification
 
 adb shell am force-stop com.oneeone.intent
+if [[ -n "$(adb shell pidof com.oneeone.intent || true)" ]]; then
+    echo "Intent's process still exists after force-stop."
+    exit 1
+fi
+echo "Intent process stopped before listener recovery" | tee "$report_dir/listener-restart.log"
 run_phase restoreEnabledAfterProcessRestartThenPause
 
 boot_id_before="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"

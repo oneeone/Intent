@@ -72,7 +72,6 @@ fun LoginScreen(
     }
 
     val phoneReady = phone.length == 11
-    val canSubmit = phoneReady && code.length == 6
 
     Column(modifier = modifier.fillMaxSize()) {
         SubPageHeader("登录", onBack)
@@ -190,12 +189,10 @@ fun LoginScreen(
                         onSubmit(phone, code)
                     }
                 },
-                enabled = canSubmit,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BrandIndigo,
-                    disabledContainerColor = BrandIndigo.copy(alpha = 0.35f),
                 ),
             ) {
                 Text("登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

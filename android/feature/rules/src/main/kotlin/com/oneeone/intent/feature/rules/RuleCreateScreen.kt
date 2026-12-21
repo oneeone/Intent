@@ -69,6 +69,8 @@ private val CardBg: Color
 
 private val DividerSoft: Color
     get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFE7E9F2)
+private val SurfaceSoft: Color
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
 
 private val examples = listOf(
     "把电商促销通知都收起来，不要响",
@@ -325,7 +327,7 @@ private fun StepTwo(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (checked) BrandIndigo else Color(0xFFF3F5FA))
+                        .background(if (checked) BrandIndigo else SurfaceSoft)
                         .border(1.dp, if (checked) BrandIndigo else DividerSoft, RoundedCornerShape(50))
                         .clickable {
                             selectedCategories = if (checked) {
@@ -413,7 +415,7 @@ private fun StepTwo(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFFF3F5FA))
+                .background(SurfaceSoft)
                 .border(1.dp, DividerSoft, RoundedCornerShape(14.dp))
                 .clickable { showApps = true }
                 .padding(14.dp),
@@ -474,7 +476,7 @@ private fun StepTwo(
                 decorationBox = { innerTextField ->
                     Box(
                         modifier = Modifier
-                            .background(Color(0xFFF3F5FA), RoundedCornerShape(10.dp))
+                            .background(SurfaceSoft, RoundedCornerShape(10.dp))
                             .border(1.dp, DividerSoft, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
@@ -705,7 +707,7 @@ private fun EditableChip(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) BrandIndigo else Color(0xFFF3F5FA))
+            .background(if (selected) BrandIndigo else SurfaceSoft)
             .border(1.dp, if (selected) BrandIndigo else DividerSoft, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -744,7 +746,7 @@ private fun TimeField(
             decorationBox = { innerTextField ->
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFFF3F5FA), RoundedCornerShape(10.dp))
+                        .background(SurfaceSoft, RoundedCornerShape(10.dp))
                         .border(1.dp, DividerSoft, RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,

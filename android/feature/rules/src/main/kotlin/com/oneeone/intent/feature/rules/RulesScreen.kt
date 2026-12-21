@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oneeone.intent.feature.common.IntentEmptyState
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.Rule
 
@@ -157,41 +158,17 @@ fun RulesScreen(
         }
 
         if (rules.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .background(BrandIndigo.copy(alpha = 0.10f), RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = BrandIndigo, modifier = Modifier.size(26.dp))
-                }
-                Spacer(Modifier.height(14.dp))
-                Text("还没有规则", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
-                Spacer(Modifier.height(6.dp))
-                Text("点右上角新建，用一句话描述你的处理习惯", fontSize = 12.sp, color = TextSecondary)
-            }
+            IntentEmptyState(
+                title = "还没有规则",
+                detail = "点右上角新建，用一句话描述你的处理习惯",
+                actionLabel = "新建规则",
+                onAction = { showCreateChooser = true },
+            )
         } else if (visibleRules.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = if (filter == RuleFilter.DISABLED) "没有已停用的规则" else "没有已启用的规则",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextPrimary,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "切换上方的筛选项可查看其余规则",
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                )
-            }
+            IntentEmptyState(
+                title = if (filter == RuleFilter.DISABLED) "没有已停用的规则" else "没有已启用的规则",
+                detail = "切换上方的筛选项可查看其余规则",
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),

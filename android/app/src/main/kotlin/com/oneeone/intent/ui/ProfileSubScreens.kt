@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.feature.common.IntentEmptyState
 import com.oneeone.intent.feature.inbox.reasonTag
 
 @Composable
@@ -268,7 +269,12 @@ fun CorrectionScreen(
                 )
             }
             if (records.isEmpty()) {
-                item { EmptyBlock("暂无记录", "收到通知后可以在这里纠正判断") }
+                item {
+                    IntentEmptyState(
+                        title = "暂无记录",
+                        detail = "收到通知后可以在这里纠正判断",
+                    )
+                }
             } else {
                 items(records.size) { index ->
                     val record = records[index]

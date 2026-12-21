@@ -232,20 +232,6 @@ fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun EmptyBlock(title: String, description: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 36.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
-        Spacer(Modifier.height(6.dp))
-        Text(description, fontSize = 12.sp, color = TextSecondary)
-    }
-}
-
-@Composable
 fun ThinProgress(value: Float, modifier: Modifier = Modifier, color: Color = BrandTeal) {
     Box(
         modifier = modifier

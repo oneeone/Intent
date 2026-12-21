@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.CustomEntry
+import com.oneeone.intent.feature.common.IntentEmptyState
 
 /**
  * 「我的 › 用户自定义」：只放跟 Intent 聊完天、真的生效了的设置。
@@ -42,7 +43,10 @@ fun CustomScreen(
     Column(modifier.fillMaxWidth()) {
         SubPageHeader("用户自定义", onBack)
         if (entries.isEmpty()) {
-            EmptyBlock("还没有设置", "到 Intent 页说一句，比如「外卖促销都收起来」")
+            IntentEmptyState(
+                title = "还没有设置",
+                detail = "到 Intent 页说一句，比如「外卖促销都收起来」",
+            )
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),

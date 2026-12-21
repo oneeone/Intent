@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -332,9 +333,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // 库坏了或打不开时，Room 的 Flow 会把异常抛进收集协程，直接把进程带走。
     // 兜在内层：界面退成空列表、挂错误页，外层 repositories 还活着，重试换了仓储能接着收。
+    private val rulesLoaded = MutableStateFlow(false)
     val rules = repositories.flatMapLatest { stores ->
         stores.rules.observeRules().catch { onDataLayerFailure(it); emit(emptyList()) }
     }
+        .onEach { rulesLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.Eagerly, seedRules)
 
     /** 当前身份：手机号，未登录时是 guest。每个身份各存一套记录、规则和完成状态。 */
@@ -358,10 +361,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _retentionDays = MutableStateFlow(prefs.getInt("retention_days", DefaultRetentionDays))
     val retentionDays = _retentionDays.asStateFlow()
 
+    private val recordsLoaded = MutableStateFlow(false)
     private val rawRecords = repositories.flatMapLatest { stores ->
         stores.notifications.observeRecords().catch { onDataLayerFailure(it); emit(emptyList()) }
     }
+        .onEach { recordsLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 本地库是否已经把第一份数据读出来；主页面据此区分「加载中」和「真的空」。 */
+    val dataLoaded = combine(rulesLoaded, recordsLoaded) { rulesReady, recordsReady ->
+        rulesReady && recordsReady
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     // 列表按规则优先级从高到低排，同优先级再看时间（新的在前）
     val records = combine(
@@ -1178,6 +1188,7 @@ internal fun compileFailureMessage(code: String): String = when (code) {
     "RATE_LIMITED" -> "请求太频繁，等一会儿再试"
     "BAD_REQUEST", "VALIDATION_ERROR", "INVALID_TEXT", "SCHEMA_INVALID" -> "这句话没读懂，换个说法试试"
     "SCHEMA_UNSUPPORTED" -> "和服务端的版本对不上，更新应用后再试"
+    "RULE_EXPRESSION_INVALID" -> "这条规则的写法云端理解不了，换个说法再试"
     "REDACTION_REQUIRED" -> "这段描述里有不方便上传的内容，换个说法试试"
     "CONTENT_TOO_LARGE" -> "这段话太长了，精简一下再试"
     "MODEL_OUTPUT_INVALID" -> "云端这次没生成可用的草稿，再试一次"

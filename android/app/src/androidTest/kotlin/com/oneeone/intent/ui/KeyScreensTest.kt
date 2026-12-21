@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.oneeone.intent.CodeRequestState
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.feature.inbox.InboxDetailScreen
 import com.oneeone.intent.feature.rules.RulesScreen
@@ -228,7 +229,15 @@ class KeyScreensTest {
     fun login_empty_submit_warns_phone_length() {
         rule.setContent {
             IntentTheme {
-                LoginScreen(onSubmit = {}, onBack = {}, onOpenPrivacy = {})
+                LoginScreen(
+                    codeRequest = CodeRequestState(),
+                    loginError = null,
+                    onRequestCode = {},
+                    onClearError = {},
+                    onSubmit = { _, _ -> },
+                    onBack = {},
+                    onOpenPrivacy = {},
+                )
             }
         }
         // 页面标题与按钮都叫「登录」，取最后一个（按钮）

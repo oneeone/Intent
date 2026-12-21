@@ -1,27 +1,13 @@
 package com.oneeone.intent.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.oneeone.intent.feature.common.IntentErrorState
 
 /**
  * 一次性的错误状态：什么时候弹、因为什么、能不能重试。
@@ -40,6 +26,7 @@ data class AppError(
  *
  * 用在核心链路起不来的场合（比如本地库打不开）：讲清发生了什么、数据会怎样，
  * 再给「重试」和「先继续用」两个出口，而不是留一个白屏或一句 toast。
+ * 外观走 [IntentErrorState]，和列表页的局部错误保持一致。
  */
 @Composable
 fun ErrorScreen(
@@ -48,56 +35,20 @@ fun ErrorScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center,
+            .background(BgPage),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.errorContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "!",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = error.title,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = error.message,
-            fontSize = 14.sp,
-            lineHeight = 22.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (error.retryLabel != null) {
-            Spacer(Modifier.height(22.dp))
-            Button(
-                onClick = onRetry,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(error.retryLabel)
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        TextButton(
-            onClick = onDismiss,
+        IntentErrorState(
+            title = error.title,
+            message = error.message,
+            retryLabel = error.retryLabel,
+            onRetry = onRetry,
+            secondaryLabel = "先继续用",
+            onSecondary = onDismiss,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("先继续用")
-        }
+        )
     }
 }

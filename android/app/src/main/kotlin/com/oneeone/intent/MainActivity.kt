@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -64,6 +65,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.oneeone.intent.feature.common.IntentLoadingState
 import com.oneeone.intent.feature.health.HealthScreen
 import com.oneeone.intent.feature.inbox.InboxDetailScreen
 import com.oneeone.intent.feature.inbox.InboxScreen
@@ -201,6 +203,18 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
     val dataError by mainViewModel.dataError.collectAsStateWithLifecycle()
     val executions by mainViewModel.decisionExecutions.collectAsStateWithLifecycle()
+    val dataLoaded by mainViewModel.dataLoaded.collectAsStateWithLifecycle()
+
+    // 读库通常几十毫秒；只有真的慢到用户会看见空列表时，才把加载态亮出来，避免闪一下
+    var showDataLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(dataLoaded) {
+        if (dataLoaded) {
+            showDataLoading = false
+        } else {
+            delay(180)
+            showDataLoading = true
+        }
+    }
 
     val uiContext = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -597,6 +611,18 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 onRetry = { mainViewModel.retryDataLayer() },
                 onDismiss = { mainViewModel.dismissDataError() },
             )
+        }
+
+        // 主页面还在读库时先给统一的加载态，别让用户先看到「这里还没有通知」再突然冒出一列
+        if (showDataLoading && !showSplash && shownDataError == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(com.oneeone.intent.ui.BgPage),
+                contentAlignment = Alignment.Center,
+            ) {
+                IntentLoadingState("正在读取本地数据…")
+            }
         }
 
         // 启动画面叠在最上层，转完一圈后整层淡出，首页随之淡入

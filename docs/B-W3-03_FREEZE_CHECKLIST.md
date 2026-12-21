@@ -1,6 +1,6 @@
 # B-W3-03 本地核心冻结清单（草稿）
 
-> 状态：**草稿，不是生效版本记录**（核对时间 2026-12-21 晚，`main = e84a3ca`）。`#46`（`a85487b`）、`#67`（`5626f42`）、`#75`（`c9a2de9`）已获全部 reviewer 通过，但**均未合入 `main`**；整合 PR `#79`（head `72291fb`）只整合 A 的监听、权限恢复与系统回归，**不包含 `#46/#67/#75`**。下面凡标「待生效」的条款都不能当作当前 `main` 行为；正式冻结须等三个 PR 的合并提交 SHA 回填、按实际合入版本核对并经全员复核后再去掉「草稿」。
+> 状态：**草稿，不是生效版本记录**（核对时间 2026-12-21 晚，`main = 9ece1c23`，即 `#72` 合入后的 main；`#72` 只涉及 C 侧页面/状态，不改变下面的核心缺口）。`#46`（`a85487b`）、`#67`（`5626f42`）、`#75`（`c9a2de9`）已获全部 reviewer 通过，但**均未合入 `main`**；整合 PR `#79`（head `72291fb`）只整合 A 的监听、权限恢复与系统回归，**不包含 `#46/#67/#75`**。下面凡标「待生效」的条款都不能当作当前 `main` 行为；正式冻结须等三个 PR 的合并提交 SHA 回填、按实际合入版本核对并经全员复核后再去掉「草稿」。
 
 ## 1. 范围
 
@@ -30,10 +30,10 @@
 
 | 条款 | 引入 PR（head） | 生效的 main 提交 SHA | 未合入时的实际行为 |
 | --- | --- | --- | --- |
-| IF-02「窗口开始日」 | `#67`（`5626f42`） | 待回填（`#67` 未合入） | `main e84a3ca` 与 `#79 72291fb` 仍按触发时刻的自然日判定：`days=[FRIDAY]`、22:00–07:00 时周六 03:00 不命中 |
-| IF-06 规则与快照同一 Room 事务 | `#75`（`c9a2de9`） | 待回填（`#75` 未合入） | `main e84a3ca` 与 `#79 72291fb` 的 `AccountStores.open` 未传 `inTransaction`，走默认直接执行，两次写不在同一事务 |
-| IF-06 schema v1–v4 资产、迁移测试与迁移 CI | `#75`（`c9a2de9`） | 待回填（`#75` 未合入） | `main e84a3ca` 与 `#79 72291fb` 均未包含 `schemas/.../{1,2,3,4}.json`、`IntentDatabaseMigrationTest` 与 `data-migration-emulator` 任务 |
-| IF-06 监听入口同键查重、保留首条记录、裁决与执行结果 | `#79`（`72291fb`，待评审） | 待回填（`#79` 未合入） | `main e84a3ca` 没有 `:core:processing`；只有通用仓储 `save` 的整键覆盖，没有入口层查重与执行结果存储 |
+| IF-02「窗口开始日」 | `#67`（`5626f42`） | 待回填（`#67` 未合入） | `main 9ece1c23` 与 `#79 72291fb` 仍按触发时刻的自然日判定：`days=[FRIDAY]`、22:00–07:00 时周六 03:00 不命中 |
+| IF-06 规则与快照同一 Room 事务 | `#75`（`c9a2de9`） | 待回填（`#75` 未合入） | `main 9ece1c23` 与 `#79 72291fb` 的 `AccountStores.open` 未传 `inTransaction`，走默认直接执行，两次写不在同一事务 |
+| IF-06 schema v1–v4 资产、迁移测试与迁移 CI | `#75`（`c9a2de9`） | 待回填（`#75` 未合入） | `main 9ece1c23` 与 `#79 72291fb` 均未包含 `schemas/.../{1,2,3,4}.json`、`IntentDatabaseMigrationTest` 与 `data-migration-emulator` 任务 |
+| IF-06 监听入口同键查重、保留首条记录、裁决与执行结果 | `#79`（`72291fb`，待评审） | 待回填（`#79` 未合入） | `main 9ece1c23` 没有 `:core:processing`；只有通用仓储 `save` 的整键覆盖，没有入口层查重与执行结果存储 |
 
 ## 3. 决策语义
 
@@ -46,7 +46,7 @@
 ### 3.2 时间窗
 - 区间左闭右开 `[startMinute, endMinute)`；`endMinute < startMinute` 表示跨午夜，命中条件 `nowMinute >= startMinute || nowMinute < endMinute`；
 - `days` 为空表示每天；
-- **（待生效，依赖 `#67`；生效 main SHA 待回填）** `days` 表示**窗口开始日**：跨午夜窗口的后半天（`nowMinute < endMinute`）按前一天的星期判定，`days=[FRIDAY]` 的 22:00–07:00 覆盖周五 22:00 至周六 06:59，周六 07:00 起不命中。该更正在 `#67`（head `5626f42`）里，尚未合入 `main`；当前 `main e84a3ca` 与 `#79 72291fb` 仍按触发时刻的自然日判定，周六 03:00 不命中。`#67` 合入后才以合并提交为生效版本，并同步 `rule.schema.json`；
+- **（待生效，依赖 `#67`；生效 main SHA 待回填）** `days` 表示**窗口开始日**：跨午夜窗口的后半天（`nowMinute < endMinute`）按前一天的星期判定，`days=[FRIDAY]` 的 22:00–07:00 覆盖周五 22:00 至周六 06:59，周六 07:00 起不命中。该更正在 `#67`（head `5626f42`）里，尚未合入 `main`；当前 `main 9ece1c23` 与 `#79 72291fb` 仍按触发时刻的自然日判定，周六 03:00 不命中。`#67` 合入后才以合并提交为生效版本，并同步 `rule.schema.json`；
 - 不跨午夜的窗口按触发当天判定。
 
 ### 3.3 原因码
@@ -70,12 +70,12 @@
 
 - 数据库版本 4。`rules`（PK `id`，索引 `priority`、`enabled`）、`notifications`（PK `notificationKey`，索引 `decidedAtEpochMillis`、`eventId`、`matchedRuleId`）、`rule_snapshots`（PK `(ruleId, version)`，索引 `savedAtEpochMillis`）；
 - 迁移链 `MIGRATION_1_2` → `MIGRATION_2_3` → `MIGRATION_3_4`：v1 九列 rules → v2 加时间窗/例外七列（默认 NULL / ''）→ v3 加 `notifications` 表与 rules 两索引 → v4 加 `rule_snapshots` 表，升级前的规则不补历史快照；
-- schema 资产：`android/core/data/schemas/com.oneeone.intent.data.IntentDatabase/{1,2,3,4}.json`（identityHash 见 `docs/B-W3-02_migration_perf.md`）；**待生效，依赖 `#75`**，尚未在 `main e84a3ca` 或 `#79 72291fb` 中；
+- schema 资产：`android/core/data/schemas/com.oneeone.intent.data.IntentDatabase/{1,2,3,4}.json`（identityHash 见 `docs/B-W3-02_migration_perf.md`）；**待生效，依赖 `#75`**，尚未在 `main 9ece1c23` 或 `#79 72291fb` 中；
 - 统一入口 `buildIntentDatabase(context, name = "intent.db", allowDestructiveFallback = false)`，始终挂 `IntentMigrations.ALL`；
-- 写规则（**同一 Room 事务待生效，依赖 `#75`；生效 main SHA 待回填**）：`SnapshottingRuleRepository.save(rule)` 在 `inTransaction` 里执行 `delegate.save(rule)` 与 `snapshots.record(RuleSnapshot(rule, now()))`；`#75`（head `c9a2de9`）给 Room 装配（`AccountStores.open`）传 `database.withTransaction`，内存仓储与单测走默认直接执行。当前 `main e84a3ca` 与 `#79 72291fb` 的 `AccountStores.open` 尚未传该参数，两次写不在同一事务；`#79` 也不包含 `#75` 的 schema 资产和迁移测试；
+- 写规则（**同一 Room 事务待生效，依赖 `#75`；生效 main SHA 待回填**）：`SnapshottingRuleRepository.save(rule)` 在 `inTransaction` 里执行 `delegate.save(rule)` 与 `snapshots.record(RuleSnapshot(rule, now()))`；`#75`（head `c9a2de9`）给 Room 装配（`AccountStores.open`）传 `database.withTransaction`，内存仓储与单测走默认直接执行。当前 `main 9ece1c23` 与 `#79 72291fb` 的 `AccountStores.open` 尚未传该参数，两次写不在同一事务；`#79` 也不包含 `#75` 的 schema 资产和迁移测试；
 - 快照读：`observeHistory(ruleId)` 按 `version DESC, savedAt DESC`；`getSnapshot(ruleId, version)`；`latestSnapshot(ruleId)` 取版本最大；`latestSnapshotBefore(ruleId, before)` 取 `savedAt <= before` 且 `savedAt DESC, version DESC` 第一条；`record` 覆盖 `(ruleId, version)`；
 - **通知写入分两层（不要混写）**：
-  - **通用仓储层（当前 `main e84a3ca` 已有）**：`NotificationRepository.save(record)` 按 `notificationKey` 主键整条 upsert/覆盖（Room 为 `OnConflictStrategy.REPLACE`，InMemory 先过滤同键再追加），同键再次 `save` 会连 `eventId`、正文与裁决一起替换；它**不判断首条**，也不保存代理提醒执行结果。`containsNotification(notificationKey)` 只回答当前账号仓储中该键是否已存在；
+  - **通用仓储层（当前 `main 9ece1c23` 已有）**：`NotificationRepository.save(record)` 按 `notificationKey` 主键整条 upsert/覆盖（Room 为 `OnConflictStrategy.REPLACE`，InMemory 先过滤同键再追加），同键再次 `save` 会连 `eventId`、正文与裁决一起替换；它**不判断首条**，也不保存代理提醒执行结果。`containsNotification(notificationKey)` 只回答当前账号仓储中该键是否已存在；
   - **监听主链路（`#79` `72291fb` 引入，待合入、待评审）**：`NotificationIngressProcessor` 在裁决和保存前，用内存中的在途/近期键 + **当前账号仓储**的 `containsNotification(notificationKey)` 查重。同键重投直接返回 `Duplicate`，不重新裁决、不 `save`、不重复执行代理提醒，因此保留**首条记录、首条裁决与首份执行结果**；后次投递的 `eventId` 与正文不生效。进程重启或处理器重建后靠 DB `containsNotification` 拒绝已落库的键；运行期清空或过期删除记录时同时清近期键缓存。同键只更新正文不覆盖首条，行为待单独定义；
   - **执行结果（`#79` 引入，待合入）**：`DecisionExecutionStore` 在 app 侧按「账号 + `notificationKey`」写 SharedPreferences；展示和恢复时校验记录的 `eventId`，清空和过期时同步清理。规则、通知与执行结果都按当前账号隔离；
 - 已知边界：`rule_snapshots` 只有 `savedAtEpochMillis` 单列索引，`(ruleId, savedAtEpochMillis)` 复合索引未加；不做分页；快照只按规则维度查。
@@ -113,7 +113,7 @@
 
 ## 9. 待回填
 
-- 生效基线：当前 `main = e84a3ca`（2026-12-21 核对）；整合 PR `#79` 的验收提交为 `72291fb`，它是待评审候选，不是 `main`；
+- 生效基线：当前 `main = 9ece1c23`（2026-12-21 核对）；整合 PR `#79` 的验收提交为 `72291fb`，它是待评审候选，不是 `main`；
 - IF-02「窗口开始日」生效版本：填 `#67` 合入后的 merge commit SHA（当前待回填；`#67` 未合入前，`main` 与 `#79` 仍是触发日自然日口径）；
 - IF-06 同一 Room 事务、schema 资产、迁移测试生效版本：填 `#75` 合入后的 merge commit SHA（当前待回填；`#75` 未合入前，`main` 与 `#79` 仍无这些内容）；
 - IF-06 监听入口查重与执行结果口径生效版本：填 `#79`（或最终替代提交）的 merge commit SHA（当前待回填；`#79` 待 B/C 复核、尚未合入）；

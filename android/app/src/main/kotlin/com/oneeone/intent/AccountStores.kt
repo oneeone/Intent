@@ -23,6 +23,7 @@ internal data class AccountRepositories(
     val notifications: NotificationRepository,
     /** 规则快照：解释页要按决策时刻还原当时的规则名，不能只看当前规则。 */
     val snapshots: RuleSnapshotRepository,
+    val persistent: Boolean = true,
 )
 
 /**
@@ -58,7 +59,7 @@ internal class AccountStores(context: Context) {
      */
     fun reopen(accountId: String): AccountRepositories = synchronized(opened) {
         closeLocked(accountId)
-        open(accountId)
+        open(accountId).also { opened[accountId] = it }
     }
 
     /** 把这个身份的库从缓存里拿掉并关掉，下次 forAccount 会重新建一份。 */

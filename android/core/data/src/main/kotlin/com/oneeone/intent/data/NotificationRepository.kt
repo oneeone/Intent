@@ -37,6 +37,15 @@ interface NotificationRepository {
 
     suspend fun save(record: NotificationRecord)
     suspend fun clear()
+
+    suspend fun deletePostedBefore(cutoff: Long) {
+        val records = observeRecords().first()
+        val kept = records.filter { it.envelope.postedAtEpochMillis >= cutoff }
+        if (kept.size != records.size) {
+            clear()
+            kept.forEach { save(it) }
+        }
+    }
 }
 
 class InMemoryNotificationRepository(initial: List<NotificationRecord> = emptyList()) : NotificationRepository {
@@ -59,6 +68,10 @@ class InMemoryNotificationRepository(initial: List<NotificationRecord> = emptyLi
 
     override suspend fun clear() {
         records.value = emptyList()
+    }
+
+    override suspend fun deletePostedBefore(cutoff: Long) {
+        records.value = records.value.filter { it.envelope.postedAtEpochMillis >= cutoff }
     }
 
     /**

@@ -59,13 +59,13 @@ fun HomeScreen(
     nickname: String?,
     handledToday: Int,
     onToggleProtection: () -> Unit,
-    accessGranted: Boolean = true,
+    accessGranted: Boolean = healthState.notificationAccessGranted,
     onOpenPermission: () -> Unit = {},
     onOpenHealth: () -> Unit = {},
     onOpenRules: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenCompleted: () -> Unit,
-    onOpenRecord: (Int) -> Unit,
+    onOpenRecord: (String) -> Unit,
     modifier: Modifier = Modifier,
     onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
 ) {
@@ -125,7 +125,7 @@ fun HomeScreen(
                 val record = records[index]
                 RecordRow(
                     record = record,
-                    onClick = { onOpenRecord(index) },
+                    onClick = { onOpenRecord(record.envelope.notificationKey) },
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp),
                 )
             }

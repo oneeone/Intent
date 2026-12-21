@@ -5,12 +5,14 @@ on:
     paths:
       - "android/**"
       - "contracts/**"
+      - "scripts/verify_android_notification_recovery.sh"
       - ".github/workflows/android-ci.yml"
   push:
     branches: [main]
     paths:
       - "android/**"
       - "contracts/**"
+      - "scripts/verify_android_notification_recovery.sh"
       - ".github/workflows/android-ci.yml"
 
 permissions:
@@ -24,6 +26,8 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,10 +42,57 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Verify Android
         working-directory: android
-        run: ./gradlew :core:model:test :core:rule:test :core:safety:test testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew :core:model:test :core:rule:test :core:safety:test :core:decision:test testDebugUnitTest lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: intent-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload instrumentation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: intent-debug-test-apk
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+  notification-emulator:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: intent-debug-apk
+          path: android/verified-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: intent-debug-test-apk
+          path: android/verified-apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run notification closure and restart recovery on Android 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          working-directory: android
+          script: bash ../scripts/verify_android_notification_recovery.sh verified-apk/app-debug.apk verified-apk/app-debug-androidTest.apk
+      - name: Upload emulator test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: notification-emulator-results
+          path: |
+            android/app/build/reports/notification-recovery

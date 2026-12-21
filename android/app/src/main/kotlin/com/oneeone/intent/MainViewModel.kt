@@ -11,11 +11,10 @@ import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.InMemoryRuleSnapshotRepository
 import com.oneeone.intent.data.NotificationRecord
-import com.oneeone.intent.data.NotificationRepository
 import com.oneeone.intent.data.RuleRepository
 import com.oneeone.intent.data.RuleSnapshotRepository
+import com.oneeone.intent.decision.LocalDecisionService
 import com.oneeone.intent.feature.inbox.CorrectionReason
-import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionResult
@@ -31,14 +30,22 @@ import com.oneeone.intent.network.CloudResult
 import com.oneeone.intent.network.MockCloudGateway
 import com.oneeone.intent.notification.FakeNotificationScenario
 import com.oneeone.intent.notification.FakeNotificationSource
-import com.oneeone.intent.rule.RuleEngine
+import com.oneeone.intent.notification.NotificationAccessController
+import com.oneeone.intent.notification.NotificationEventBus
+import com.oneeone.intent.notification.NotificationProtectionPreference
+import com.oneeone.intent.processing.IngressProcessingResult
+import com.oneeone.intent.processing.NotificationIngressProcessor
 import com.oneeone.intent.safety.RiskGuard
-import com.oneeone.intent.system.FakePlatformCapability
+import com.oneeone.intent.system.AndroidPlatformCapability
+import com.oneeone.intent.system.DecisionActionExecutor
+import com.oneeone.intent.system.DecisionExecutionResult
 import com.oneeone.intent.ui.AppError
 import com.oneeone.intent.ui.DefaultAccentHistory
 import com.oneeone.intent.ui.UiPalette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,11 +54,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -67,10 +77,17 @@ const val DefaultRetentionDays = 5
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
-    // 真实 HealthState 归 A（第二周第 5 至 7 天），这里先用 core:system 的占位，
-// 只把页面侧的读数与错误兜底理清楚，不替 A 造一个「真状态」
-    private val platformCapability = FakePlatformCapability()
-    private val ruleEngine = RuleEngine()
+    private val accessController = NotificationAccessController(app)
+    private val protectionPreference = NotificationProtectionPreference(app)
+    private val platformCapability = AndroidPlatformCapability(app)
+    private val actionExecutor = DecisionActionExecutor(platformCapability)
+    private val recordWrites = Mutex()
+    private var accountLoad: Job? = null
+    private var ingressJob: Job? = null
+    private var ingressProcessor: NotificationIngressProcessor? = null
+    private val _decisionExecutions = MutableStateFlow<Map<String, DecisionExecutionResult>>(emptyMap())
+    internal val decisionExecutions = _decisionExecutions.asStateFlow()
+    private val localDecisionService = LocalDecisionService()
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
 
@@ -106,8 +123,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _dataError = MutableStateFlow<AppError?>(null)
     val dataError = _dataError.asStateFlow()
 
-    private val repositories = MutableStateFlow(openRepositories("guest"))
-    private val notificationRepository: NotificationRepository get() = repositories.value.notifications
+    private var identity: String = prefs.getString("identity", null) ?: "guest"
+    private val repositories = MutableStateFlow(openRepositories(identity))
     private val ruleRepository: RuleRepository get() = repositories.value.rules
 
     /**
@@ -120,21 +137,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _detailRuleName = MutableStateFlow<String?>(null)
     val detailRuleName = _detailRuleName.asStateFlow()
 
-    fun loadDetailRuleName(record: NotificationRecord?) {
+    suspend fun loadDetailRuleName(record: NotificationRecord?) {
+        _detailRuleName.value = null
         val ruleId = record?.decision?.matchedRuleId
-        if (ruleId == null) {
-            _detailRuleName.value = null
-            return
-        }
+        if (ruleId == null) return
         val decidedAt = record.decision.decidedAtEpochMillis
-        viewModelScope.launch {
-            val currentName = rules.value.firstOrNull { it.id == ruleId }?.name
-            _detailRuleName.value = resolveRuleNameAtDecision(
-                snapshots = repositories.value.snapshots,
+        val stores = repositories.value
+        val currentName = rules.value.firstOrNull { it.id == ruleId }?.name
+        try {
+            val name = resolveRuleNameAtDecision(
+                snapshots = stores.snapshots,
                 ruleId = ruleId,
                 decidedAtEpochMillis = decidedAt,
                 currentName = currentName,
             )
+            if (stores === repositories.value) _detailRuleName.value = name
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (stores === repositories.value) onDataLayerFailure(failure)
         }
     }
 // 登录页上的两条即时反馈：验证码有没有真的发出去、提交后云端怎么说
@@ -163,6 +184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         rules = InMemoryRuleRepository(seedRules),
         notifications = InMemoryNotificationRepository(),
         snapshots = InMemoryRuleSnapshotRepository(),
+        persistent = false,
     )
 
     /** 数据层抛出来的异常统一收口：只挂错误页，不让它继续往上冒到进程。 */
@@ -185,11 +207,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun retryDataLayer() {
         val id = identity
         _dataError.value = null
-        // 必须走 reopen：forAccount 会把上次那个坏实例原样还回来，第一次查询照样失败
-        val opened = openRepositories(id, reopen = true)
-        repositories.value = opened
-        // 仍然失败时 openRepositories 已经把错误页重新挂上了，这里不再重复加载
-        if (_dataError.value == null) loadIdentity(id)
+        loadIdentity(id, reopen = true)
     }
     private val _draft = MutableStateFlow<RuleDraft?>(null)
     val draft = _draft.asStateFlow()
@@ -284,9 +302,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        // 恢复上次的开关状态，避免重新打开应用后又回到默认值
-        val savedProtection = prefs.getBoolean("protection", true)
-        viewModelScope.launch { platformCapability.setProtectionEnabled(savedProtection) }
         // 主题偏好：白天/夜间 + 主色，进应用即生效
         UiPalette.dark = prefs.getBoolean("theme_dark", false)
         UiPalette.accentArgb = prefs.getInt("accent_argb", 0xFF4A5BC4.toInt())
@@ -337,9 +352,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
         .stateIn(viewModelScope, SharingStarted.Eagerly, seedRules)
 
-    /** 当前身份：手机号，未登录时是 guest。每个身份各存一套记录、规则和完成状态。 */
-    private var identity: String = prefs.getString("identity", null) ?: "guest"
-
     // 收纳箱里左滑标记完成的记录：通知键 -> 完成时间。
     // 通知表（NotificationEntity）没有完成时间这一列，所以这一份仍按账号存在 prefs 里。
     private val completedAt = MutableStateFlow(LocalStore.decodeCompleted(prefs.getString("store_${identity}_completed", null)))
@@ -389,6 +401,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             emit(System.currentTimeMillis())
             delay(60_000)
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            dayBoundaryTick.collect { now ->
+                val days = _retentionDays.value
+                if (days > 0 && rawRecords.value.any { it.envelope.postedAtEpochMillis < now - days * DAY_MILLIS }) {
+                    pruneExpiredRecords(days)
+                }
+            }
         }
     }
 
@@ -443,15 +466,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleProtection() {
         viewModelScope.launch {
-            val state = platformCapability.healthState.value.appState
-            val running = state == AppRunState.RUNNING || state == AppRunState.DEGRADED
-            platformCapability.setProtectionEnabled(!running)
-            prefs.edit().putBoolean("protection", !running).apply()
+            platformCapability.setProtectionEnabled(!platformCapability.protectionEnabled.value)
+            refreshNotificationHealth()
+            if (platformCapability.protectionEnabled.value) accessController.requestReconnect()
         }
     }
 
     fun refreshHealth() {
-        viewModelScope.launch { platformCapability.refreshHealth() }
+        viewModelScope.launch {
+            refreshNotificationHealth()
+            if (platformCapability.protectionEnabled.value) accessController.requestReconnect()
+        }
+    }
+
+    fun reconnectListener() {
+        viewModelScope.launch {
+            accessController.requestReconnect()
+            refreshNotificationHealth()
+        }
+    }
+
+    private suspend fun refreshNotificationHealth(): Boolean {
+        platformCapability.refreshHealth()
+        val health = healthState.value
+        val ready = platformCapability.protectionEnabled.value &&
+            health.notificationAccessGranted && health.listenerConnected
+        if (!ready) NotificationEventBus.discardPending()
+        return ready
+    }
+
+    init {
+        viewModelScope.launch {
+            accessController.observeAccessChanges().collect { granted ->
+                if (!granted) {
+                    platformCapability.setProtectionEnabled(false)
+                    NotificationEventBus.discardPending()
+                }
+                refreshNotificationHealth()
+            }
+        }
+        viewModelScope.launch {
+            NotificationEventBus.connectionState.collect { refreshNotificationHealth() }
+        }
     }
 
     fun proposeRule(text: String) {
@@ -658,13 +714,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun simulateIncoming(scenario: FakeNotificationScenario = FakeNotificationScenario.OTP) {
-        viewModelScope.launch {
+        writeNotificationRecords { stores, _ ->
             val envelope = FakeNotificationSource.create(
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
             )
-            val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
-            notificationRepository.save(NotificationRecord(envelope, decision))
+            val decision = localDecisionService.decide(envelope, stores.rules.observeRules().first())
+            stores.notifications.save(NotificationRecord(envelope, decision))
         }
     }
 
@@ -681,7 +737,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val word = customWord?.trim()?.takeIf { it.isNotEmpty() }
         // 自己写了一个词：卡片上就显示这个词，落库仍按收纳算
         val finalAction = if (word != null) DecisionAction.ARCHIVE else action
-        viewModelScope.launch {
+        writeNotificationRecords { stores, _ ->
             val now = System.currentTimeMillis()
             val key = "manual-$now"
             val envelope = NotificationEnvelope(
@@ -704,21 +760,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 decidedAtEpochMillis = now,
             )
             val decision = riskGuard.apply(envelope, manual)
-            notificationRepository.save(NotificationRecord(envelope, decision))
+            stores.notifications.save(NotificationRecord(envelope, decision))
         }
     }
 
     /** 清空收纳箱：通知和已处理记录一起删掉，并把这次清空写进存储，免得下次启动又把示例数据装回来。 */
-    fun clearRecords() {
-        viewModelScope.launch {
-            notificationRepository.clear()
-            completedAt.value = emptyMap()
-            prefs.edit()
-                .putString(storeKey("completed"), LocalStore.encodeCompleted(emptyMap()))
-                .putBoolean(storeKey("cleared"), true)
-                .apply()
-        }
-    }
+    fun clearRecords() = clearNotificationHistory(clearCorrections = false)
 
     /** 云端 AI 分类开关：关掉之后疑难通知只在本机判，正文不离开设备。 */
     fun setCloudAi(enabled: Boolean) {
@@ -730,27 +777,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setRetentionDays(days: Int) {
         _retentionDays.value = days
         prefs.edit().putInt("retention_days", days).apply()
-        viewModelScope.launch { pruneExpiredRecords(days) }
+        pruneExpiredRecords(days)
     }
 
-    /**
-     * 保留周期真正生效：超过周期的通知和处理记录从内存与本机存储里删掉，而不只是在列表上过滤。
-     *
-     * 数据层目前只有 clear/save 两个写口，所以按「清掉再写回留下的那部分」实现；
-     * 等数据层提供按时间删除的方法后，这里换成一次调用即可，调用点不用改。
-     */
-    private suspend fun pruneExpiredRecords(days: Int = _retentionDays.value): Int {
-        if (days <= 0) return 0
-        val cutoff = System.currentTimeMillis() - days * DAY_MILLIS
-        val plan = planRetention(rawRecords.value, completedAt.value, cutoff)
-        if (!plan.changed) return 0
-        notificationRepository.clear()
-        plan.keptRecords.forEach { notificationRepository.save(it) }
-        completedAt.value = plan.keptCompleted
-        prefs.edit()
-            .putString(storeKey("completed"), LocalStore.encodeCompleted(plan.keptCompleted))
-            .apply()
-        return plan.removedCount
+    private fun pruneExpiredRecords(days: Int) {
+        writeNotificationRecords { stores, id ->
+            val records = stores.notifications.observeRecords().first()
+            if (days != _retentionDays.value) return@writeNotificationRecords
+            val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
+            val completed = LocalStore.decodeCompleted(prefs.getString(storeKey("completed", id), null))
+            val plan = planRetention(records, completed, cutoff)
+            if (plan.removedCount > 0) {
+                stores.notifications.deletePostedBefore(cutoff)
+            }
+            val results = if (stores.persistent) {
+                DecisionExecutionStore(prefs, id).retain(plan.keptRecords)
+            } else {
+                plan.keptRecords.mapNotNull { record ->
+                    _decisionExecutions.value.forRecord(record)?.let { record.envelope.notificationKey to it }
+                }.toMap()
+            }
+            prefs.edit().putString(storeKey("completed", id), LocalStore.encodeCompleted(plan.keptCompleted)).apply()
+            if (id == identity && stores === repositories.value) {
+                if (plan.removedCount > 0) ingressProcessor?.forgetRemovedKeys()
+                _decisionExecutions.value = results
+                completedAt.value = plan.keptCompleted
+            }
+        }
+    }
+
+    private fun writeNotificationRecords(write: suspend (AccountRepositories, String) -> Unit) {
+        val id = identity
+        val load = accountLoad
+        viewModelScope.launch {
+            load?.join()
+            recordWrites.withLock {
+                if (load !== accountLoad) return@withLock
+                try {
+                    write(repositories.value, id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (load === accountLoad) onDataLayerFailure(failure)
+                }
+            }
+        }
     }
 
     /** 导出用的整包 JSON：规则、判断记录和纠错记录各一段。 */
@@ -766,18 +837,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 隐私设置里的「清除本机数据」：历史、处理结果和纠错记录按说明删除。
      * 规则和账号留着，用户不用重建一套配置；收纳箱那次清空的口径不同，只清历史。
      */
-    fun clearLocalData() {
-        viewModelScope.launch {
-            notificationRepository.clear()
-            completedAt.value = emptyMap()
-            _corrections.value = emptyList()
-            prefs.edit()
-                .putString(storeKey("completed"), LocalStore.encodeCompleted(emptyMap()))
-                .putString(storeKey("corrections"), LocalStore.encodeCorrections(emptyList()))
-                .putBoolean(storeKey("cleared"), true)
-                .putStringSet("ai_corrections", emptySet())
-                .putStringSet("corrected_ids", emptySet())
-                .apply()
+    fun clearLocalData() = clearNotificationHistory(clearCorrections = true)
+
+    private fun clearNotificationHistory(clearCorrections: Boolean) {
+        writeNotificationRecords { stores, id ->
+            stores.notifications.clear()
+            if (stores.persistent) DecisionExecutionStore(prefs, id).write(emptyMap())
+            val editor = prefs.edit()
+                .remove(storeKey("completed", id))
+                .putBoolean(storeKey("cleared", id), true)
+            if (clearCorrections) editor.remove(storeKey("corrections", id))
+            if (id == identity && stores === repositories.value) {
+                ingressProcessor?.forgetRemovedKeys()
+                _decisionExecutions.value = emptyMap()
+                completedAt.value = emptyMap()
+                if (clearCorrections) {
+                    _corrections.value = emptyList()
+                    editor.remove("ai_corrections").remove("corrected_ids")
+                }
+            }
+            editor.apply()
         }
     }
 
@@ -867,60 +946,93 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 切换到某个身份：换一套 Room 仓储，别的账号的记录和规则在这个身份下读不到。 */
-    private fun loadIdentity(id: String) {
-        val completedJson = prefs.getString(storeKey("completed", id), null)
+    private fun loadIdentity(id: String, reopen: Boolean = false) {
+        accountLoad?.cancel()
+        ingressJob?.cancel()
+        ingressProcessor = null
+        // Cold start keeps notifications buffered while Room opens. A switch discards the previous account's queue.
+        if (identity != id || reopen) NotificationEventBus.discardPending()
         identity = id
+        _decisionExecutions.value = emptyMap()
+        _detailRuleName.value = null
         prefs.edit().putString("identity", id).apply()
-
-        // 换身份同样走 openRepositories：这个账号的库打不开时，界面还是能进去，只是先落内存
-        val stores = openRepositories(id)
-        repositories.value = stores
-        completedAt.value = LocalStore.decodeCompleted(completedJson)
+        completedAt.value = LocalStore.decodeCompleted(prefs.getString(storeKey("completed", id), null))
         _corrections.value = LocalStore.decodeCorrections(prefs.getString(storeKey("corrections", id), null))
-        // 清空过收纳箱的账号不再自动灌示例数据，否则一重启就"复活"
-        val cleared = prefs.getBoolean(storeKey("cleared", id), false)
-        // 播种只做一次：用户把规则全删了也是他的意思，下次启动不能又冒出来三条
-        val seeded = prefs.getBoolean(storeKey("seeded", id), false)
 
-        viewModelScope.launch {
-            // Room 是懒打开：库坏了要等到第一次查询才炸，所以兜底放在这里，和切身份同一个出口
-            val opened = runCatching {
-                if (!seeded) {
-                    if (stores.rules.observeRules().first().isEmpty()) {
-                        seedRules.forEach { stores.rules.save(it) }
-                    }
-                    prefs.edit().putBoolean(storeKey("seeded", id), true).apply()
+        if (!reopen) repositories.value = openRepositories(id)
+        accountLoad = viewModelScope.launch {
+            recordWrites.withLock {
+                if (reopen) repositories.value = openRepositories(id, reopen = true)
+                val stores = repositories.value
+                try {
+                    initialiseAccount(id, stores)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    onDataLayerFailure(failure)
+                    repositories.value = fallbackRepositories()
+                    accountStores.discard(id)
                 }
-                var current = stores.notifications.observeRecords().first()
-                // 这个账号的库还是空的、而且没清空过，才算首次，才灌示例数据
-                if (current.isEmpty() && !cleared) {
-                    current = buildInitialRecords()
-                    current.forEach { stores.notifications.save(it) }
-                }
-                // 保留周期与孤儿完成态一起收：通知按发布时间，完成态只跟着活下来的通知
-                val days = _retentionDays.value
-                val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
-                val plan = planRetention(current, LocalStore.decodeCompleted(completedJson), cutoff)
-                if (plan.changed) {
-                    stores.notifications.clear()
-                    plan.keptRecords.forEach { stores.notifications.save(it) }
-                    prefs.edit()
-                        .putString(storeKey("completed", id), LocalStore.encodeCompleted(plan.keptCompleted))
-                        .apply()
-                }
-                completedAt.value = plan.keptCompleted
+                startNotificationIngress(id, repositories.value)
             }
-            if (opened.isFailure) {
-                _dataError.value = AppError(
-                    title = "本地记录打不开",
-                    message = "这个账号的数据库读不出来，可能是文件损坏或者版本对不上。" +
-                        "接下来新增的规则和通知只会留在内存里，重启就没了；" +
-                        "可以先重试，一直失败就把 Intent 的本地数据清一次。",
-                    retryLabel = "重新打开",
-                )
-                repositories.value = fallbackRepositories()
-                // 把坏掉的那份实例关掉并从缓存里拿掉，重试时才会真的重新开一份新的
-                accountStores.discard(id)
+        }
+    }
+
+    private suspend fun initialiseAccount(id: String, stores: AccountRepositories) {
+        if (!prefs.getBoolean(storeKey("seeded", id), false)) {
+            if (stores.rules.observeRules().first().isEmpty()) {
+                seedRules.forEach { stores.rules.save(it) }
+            }
+            prefs.edit().putBoolean(storeKey("seeded", id), true).apply()
+        }
+        var records = stores.notifications.observeRecords().first()
+        if (records.isEmpty() && !prefs.getBoolean(storeKey("cleared", id), false)) {
+            records = buildInitialRecords()
+            records.forEach { stores.notifications.save(it) }
+        }
+        val days = _retentionDays.value
+        val cutoff = if (days > 0) System.currentTimeMillis() - days * DAY_MILLIS else Long.MIN_VALUE
+        val completed = LocalStore.decodeCompleted(prefs.getString(storeKey("completed", id), null))
+        val plan = planRetention(records, completed, cutoff)
+        if (plan.removedCount > 0) stores.notifications.deletePostedBefore(cutoff)
+        if (plan.changed) {
+            prefs.edit().putString(storeKey("completed", id), LocalStore.encodeCompleted(plan.keptCompleted)).apply()
+        }
+        completedAt.value = plan.keptCompleted
+        if (stores.persistent) {
+            _decisionExecutions.value = DecisionExecutionStore(prefs, id).retain(plan.keptRecords)
+        }
+    }
+
+    private fun startNotificationIngress(id: String, stores: AccountRepositories) {
+        val processor = NotificationIngressProcessor(
+            notificationRepository = stores.notifications,
+            rulesProvider = { stores.rules.observeRules().first() },
+            decide = localDecisionService::decide,
+        )
+        ingressProcessor = processor
+        val executions = DecisionExecutionStore(prefs, id)
+        ingressJob = viewModelScope.launch {
+            NotificationEventBus.events.collect { envelope ->
+                try {
+                    recordWrites.withLock {
+                        if (ingressProcessor !== processor ||
+                            !refreshNotificationHealth() ||
+                            !protectionPreference.accepts(envelope.postedAtEpochMillis)
+                        ) return@withLock
+                        val result = processor.process(envelope) as? IngressProcessingResult.Processed
+                            ?: return@withLock
+                        if (ingressProcessor !== processor) return@withLock
+                        val execution = actionExecutor.execute(envelope.notificationKey, result.record.decision)
+                        val updated = _decisionExecutions.value + (envelope.notificationKey to execution)
+                        if (stores.persistent) executions.write(updated)
+                        _decisionExecutions.value = updated
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (ingressProcessor === processor) onDataLayerFailure(failure)
+                }
             }
         }
     }
@@ -1135,7 +1247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun buildInitialRecords(): List<NotificationRecord> = FakeNotificationSource.samples().map { envelope ->
-        val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, seedRules))
+        val decision = localDecisionService.decide(envelope, seedRules)
         NotificationRecord(envelope, decision)
     }
 }

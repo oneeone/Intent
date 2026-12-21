@@ -1,5 +1,6 @@
 package com.oneeone.intent
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -81,8 +82,8 @@ import com.oneeone.intent.ui.ErrorScreen
 import com.oneeone.intent.ui.HelpScreen
 import com.oneeone.intent.ui.HomeScreen
 import com.oneeone.intent.ui.IntentTheme
-import com.oneeone.intent.ui.hasNotificationAccess
 import com.oneeone.intent.ui.openNotificationAccessSettings
+import com.oneeone.intent.ui.openNotificationPostingSettings
 import com.oneeone.intent.ui.LoginScreen
 import com.oneeone.intent.ui.PrivacyScreen
 import com.oneeone.intent.ui.PrivacySettingsScreen
@@ -90,6 +91,7 @@ import com.oneeone.intent.ui.ProfileScreen
 import com.oneeone.intent.ui.SettingsScreen
 import com.oneeone.intent.ui.TourOverlay
 import com.oneeone.intent.ui.TourStep
+import com.oneeone.intent.system.DecisionExecutionStatus
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -98,7 +100,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             IntentTheme {
-                IntentApp()
+                IntentApp((application as IntentApplication).mainViewModel())
             }
         }
     }
@@ -196,17 +198,15 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val aiCorrections by mainViewModel.aiCorrections.collectAsStateWithLifecycle()
     val cloudAiEnabled by mainViewModel.cloudAiEnabled.collectAsStateWithLifecycle()
     val retentionDays by mainViewModel.retentionDays.collectAsStateWithLifecycle()
-val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
+    val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
     val dataError by mainViewModel.dataError.collectAsStateWithLifecycle()
+    val executions by mainViewModel.decisionExecutions.collectAsStateWithLifecycle()
 
-    // 通知访问权限要按真实状态判断：Fake 的健康状态里这一项恒为 true，
-    // 但用户实际没勾过「通知使用权」，首页若照 Fake 显示就成了骗人的「保护中」。
     val uiContext = LocalContext.current
-    var accessGranted by remember { mutableStateOf(hasNotificationAccess(uiContext)) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, uiContext) {
+    DisposableEffect(lifecycleOwner, mainViewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) accessGranted = hasNotificationAccess(uiContext)
+            if (event == Lifecycle.Event.ON_RESUME) mainViewModel.refreshHealth()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -316,13 +316,12 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     nickname = nickname,
                     handledToday = handledToday,
                     onToggleProtection = mainViewModel::toggleProtection,
-                    accessGranted = accessGranted,
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
                     onOpenHealth = { navController.navigate("health") },
                     onOpenRules = { navController.navigate("rules") },
                onOpenInbox = { navController.navigate("inbox") },
                     onOpenCompleted = { navController.navigate("profile/completed") },
-                    onOpenRecord = { index -> navController.navigate("inbox/detail/$index") },
+                    onOpenRecord = { key -> navController.navigate("inbox/detail/${Uri.encode(key)}") },
                     onAnchor = { name, rect -> anchors[name] = rect },
                 )
             }
@@ -406,7 +405,7 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
             composable("inbox") {
                 InboxScreen(
                     records = records,
-                    onOpenDetail = { index -> navController.navigate("inbox/detail/$index") },
+                    onOpenDetail = { key -> navController.navigate("inbox/detail/${Uri.encode(key)}") },
                     onComplete = mainViewModel::completeRecord,
                     onAdd = { title, content, action, category, custom ->
                         mainViewModel.addManualRecord(title, content, action, category, custom)
@@ -417,11 +416,12 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                 )
             }
             composable(
-                route = "inbox/detail/{index}",
-                arguments = listOf(navArgument("index") { type = NavType.IntType }),
+                route = "inbox/detail/{notificationKey}",
+                arguments = listOf(navArgument("notificationKey") { type = NavType.StringType }),
             ) { entry ->
-                val index = entry.arguments?.getInt("index") ?: -1
-                val record = records.getOrNull(index)
+                val key = entry.arguments?.getString("notificationKey")
+                val record = records.firstOrNull { it.envelope.notificationKey == key }
+                val execution = record?.let(executions::forRecord)
                 // 规则可能改过名：按这条判断的发生时刻去快照里取当时那一版
                 LaunchedEffect(record?.decision?.eventId) {
                     mainViewModel.loadDetailRuleName(record)
@@ -430,6 +430,13 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     record = record,
                     onBack = { navController.popBackStack() },
                     ruleName = detailRuleName,
+                    proxyAlertStatus = when (execution?.status) {
+                        DecisionExecutionStatus.PUBLISHED -> "已提交系统"
+                        DecisionExecutionStatus.SKIPPED -> execution.reason ?: "无需发布"
+                        DecisionExecutionStatus.UNSUPPORTED -> execution.reason ?: "当前环境不可用"
+                        DecisionExecutionStatus.FAILED -> execution.reason ?: "发布失败"
+                        null -> null
+                    },
                     ruleId = record?.decision?.matchedRuleId,
                     corrected = record?.let { correctedIds.contains(it.decision.eventId) } == true,
                     onCorrect = { toAction, reason, note ->
@@ -572,15 +579,11 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                 HealthScreen(
                     healthState = healthState,
                     onToggleProtection = mainViewModel::toggleProtection,
-                    // 重新检测时把权限读数一起刷新：这个值原本只在 ON_RESUME 更新，
-                    // 用户刚从系统设置回来再点检测，标题变了、明细行还停在旧值
-                    onRefresh = {
-                        accessGranted = hasNotificationAccess(uiContext)
-                        mainViewModel.refreshHealth()
-                    },
+                    onRefresh = mainViewModel::refreshHealth,
                     onBack = { navController.popBackStack() },
-                    accessGranted = accessGranted,
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
+                    onOpenPostingSettings = { openNotificationPostingSettings(uiContext) },
+                    onReconnect = mainViewModel::reconnectListener,
                 )
             }
         }

@@ -24,6 +24,7 @@ public final class ApiModels {
     ) {
     }
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record RuleDraft(
             String name,
             List<String> packageNames,

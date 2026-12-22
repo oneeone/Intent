@@ -72,7 +72,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> unexpected(Exception exception) {
-        log.error("未预期异常 requestId={}", MDC.get("requestId"), exception);
+        log.error("未预期异常 requestId={} type={}", MDC.get("requestId"), exception.getClass().getName());
         return build(ErrorCode.INTERNAL_ERROR, null, null);
     }
 

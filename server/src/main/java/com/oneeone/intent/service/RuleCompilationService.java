@@ -56,8 +56,8 @@ public class RuleCompilationService {
                 draft.path("priority").asInt(),
                 ConfidenceLevel.valueOf(draft.path("confidence").asText()),
                 draft.path("requiresConfirmation").asBoolean(),
-                toTimeWindow(draft.path("timeWindow")),
-                toExceptions(draft.path("exceptions"))
+                toTimeWindow(draft.get("timeWindow")),
+                toExceptions(draft.get("exceptions"))
         );
 
         return new RuleDraftResponse(

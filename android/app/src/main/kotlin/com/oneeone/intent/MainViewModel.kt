@@ -74,6 +74,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ruleEngine = RuleEngine()
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
+    private val cloudSuggestionRouter = CloudSuggestionRouter(cloudGateway)
 
     private val seedRules = listOf(
         Rule(
@@ -510,21 +511,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         viewModelScope.launch {
-            ruleRepository.save(
-                Rule(
-                    id = newId,
-                    name = draft.name,
-                    enabled = true,
-                    packageNames = draft.packageNames,
-                    keywords = draft.keywords,
-                    categories = draft.categories,
-                    action = draft.action,
-                    priority = draft.priority,
-                    version = 1,
-                    timeWindow = draft.timeWindow,
-                    exceptions = draft.exceptions,
-                ),
-            )
+            ruleRepository.save(assembleConfirmedRule(draft, newId))
             _draft.value = null
         }
     }
@@ -673,7 +660,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
             )
-            val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
+            val decision = cloudSuggestionRouter.decide(
+                envelope = envelope,
+                rules = rules.value,
+                cloudEnabled = _cloudAiEnabled.value,
+            )
             notificationRepository.save(NotificationRecord(envelope, decision))
         }
     }

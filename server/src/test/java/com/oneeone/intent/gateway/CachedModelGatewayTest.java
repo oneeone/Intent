@@ -64,6 +64,32 @@ class CachedModelGatewayTest {
         assertEquals(4, calls.get());
     }
 
+    @Test
+    void rejectsInvalidResultsAndIsolatesMutableResponses() {
+        AtomicInteger calls = new AtomicInteger();
+        var downstream = new CountingGateway(calls) {
+            @Override
+            public ModelResult complete(ModelTask task) {
+                var result = super.complete(task);
+                if (calls.get() == 1) {
+                    ((ObjectNode) result.output()).put("requiresConfirmation", false);
+                }
+                return result;
+            }
+        };
+        var gateway = new CachedModelGateway(downstream, 60_000, 2);
+        var request = task("促销");
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(
+                ModelGatewayException.class, () -> gateway.complete(request));
+        assertEquals("MODEL_OUTPUT_INVALID", failure.getErrorCode().name());
+        for (int i = 0; i < 3; i++) {
+            ObjectNode draft = (ObjectNode) gateway.complete(request).output();
+            assertEquals("ARCHIVE", draft.path("action").asText());
+            draft.removeAll();
+        }
+        assertEquals(2, calls.get());
+    }
+
     private ModelTask task(String text) {
         ObjectNode input = objectMapper.createObjectNode();
         input.put("text", text);

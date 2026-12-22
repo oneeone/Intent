@@ -5,6 +5,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -13,6 +15,7 @@ import java.util.UUID;
 
 @Component
 public class RequestIdFilter extends OncePerRequestFilter {
+    private static final Logger log = LoggerFactory.getLogger(RequestIdFilter.class);
     public static final String HEADER = "X-Request-Id";
 
     @Override
@@ -22,14 +25,23 @@ public class RequestIdFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         String supplied = request.getHeader(HEADER);
-        String requestId = supplied == null || supplied.isBlank()
-                ? UUID.randomUUID().toString()
-                : supplied.substring(0, Math.min(supplied.length(), 64));
+        String requestId = supplied != null && supplied.matches("[A-Za-z0-9._-]{1,64}")
+                ? supplied : UUID.randomUUID().toString();
+        long start = System.nanoTime();
         MDC.put("requestId", requestId);
         response.setHeader(HEADER, requestId);
         try {
             filterChain.doFilter(request, response);
         } finally {
+            String operation = switch (request.getServletPath()) {
+                case "/api/v1/rules/compile" -> "compile";
+                case "/api/v1/notifications/classify" -> "classify";
+                default -> null;
+            };
+            if (operation != null) {
+                log.info("operation={} status={} elapsedMs={}", operation, response.getStatus(),
+                        (System.nanoTime() - start) / 1_000_000);
+            }
             MDC.remove("requestId");
         }
     }

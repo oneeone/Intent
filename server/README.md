@@ -62,3 +62,5 @@
 单次模型等待预算由 `intent.model.timeout-ms` 控制（环境变量 `INTENT_MODEL_TIMEOUT_MS`，默认 1500 毫秒）。超时会请求中断，接入真实模型时还需配置网络超时。缓存默认保留 60 秒，最多 256 项，满时先清理过期项，再淘汰最久未访问的结果。
 
 [D-W3-01 模型评测结果与复测方法](MODEL_EVALUATION.md)
+
+第三周本机演示、版本与回归步骤见 [LOCAL_DEMO.md](LOCAL_DEMO.md)。

@@ -64,3 +64,12 @@ try {
     if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
     $process.Dispose()
 }
+
+# Only probe the loopback listener we just stopped. Never change host networking.
+try {
+    $null = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 3 "$base/health"
+    throw 'The demo listener is still reachable'
+} catch [System.Net.Http.HttpRequestException] {
+    if ($_.Exception.GetBaseException() -isnot [System.Net.Sockets.SocketException]) { throw }
+    Write-Output 'PASS local transport unavailable after shutdown (no HTTP error code)'
+}

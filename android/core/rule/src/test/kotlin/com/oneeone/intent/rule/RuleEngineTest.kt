@@ -106,7 +106,7 @@ class RuleEngineTest {
     }
 
     @Test
-    fun `cross midnight window with days stops at the end of the configured day`() {
+    fun `cross midnight window with days covers the next day early hours`() {
         val rule = Rule(
             "friday-night",
             "周五夜间促销静默",
@@ -125,14 +125,18 @@ class RuleEngineTest {
         assertEquals("friday-night", fridayLate.matchedRuleId)
         assertEquals("LOCAL_RULE_TIME_WINDOW", fridayLate.reasonCode)
 
-        // 2026-12-12 是周六：days 按当前自然日判定，凌晨 03:00 不在 FRIDAY 内，规则不生效
-        val saturdayEarly = engineAt(3, 0, day = 12).decide(promotion, listOf(rule))
-        assertNull(saturdayEarly.matchedRuleId)
-        assertEquals("NO_RULE_PROTECTED", saturdayEarly.reasonCode)
+        // 2026-12-12 是周六：后半天按窗口开始日（周五）判定，06:59 仍是周五这场的尾部
+        assertEquals("friday-night", engineAt(3, 0, day = 12).decide(promotion, listOf(rule)).matchedRuleId)
+        assertEquals("friday-night", engineAt(6, 59, day = 12).decide(promotion, listOf(rule)).matchedRuleId)
+
+        // 07:00 是结束边界（不含），周六 23:00 的开始日不是周五，周日 03:00 也不是
+        assertNull(engineAt(7, 0, day = 12).decide(promotion, listOf(rule)).matchedRuleId)
+        assertNull(engineAt(23, 0, day = 12).decide(promotion, listOf(rule)).matchedRuleId)
+        assertNull(engineAt(3, 0, day = 13).decide(promotion, listOf(rule)).matchedRuleId)
     }
 
     @Test
-    fun `sunday to monday window only covers sunday night`() {
+    fun `sunday to monday window covers monday early hours`() {
         val rule = Rule(
             "sunday-night",
             "周日夜间接管",
@@ -149,8 +153,9 @@ class RuleEngineTest {
         // 2026-12-13 是周日，23:30 命中
         assertEquals("sunday-night", engineAt(23, 30, day = 13).decide(promotion, listOf(rule)).matchedRuleId)
 
-        // 2026-12-14 是周一，凌晨 03:00 不命中
-        assertNull(engineAt(3, 0, day = 14).decide(promotion, listOf(rule)).matchedRuleId)
+        // 2026-12-14 是周一，凌晨 03:00 是周日这场窗口的后半天，命中；周一 23:30 不再命中
+        assertEquals("sunday-night", engineAt(3, 0, day = 14).decide(promotion, listOf(rule)).matchedRuleId)
+        assertNull(engineAt(23, 30, day = 14).decide(promotion, listOf(rule)).matchedRuleId)
     }
 
     @Test

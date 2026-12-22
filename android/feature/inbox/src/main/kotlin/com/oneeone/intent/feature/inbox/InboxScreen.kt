@@ -802,7 +802,7 @@ private fun AddRecordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = CardBg,
         title = {
             Text("添加一条通知", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
         },
@@ -884,7 +884,8 @@ private val dialogCategories = listOf(
     NotificationCategory.SYSTEM to "其他",
 )
 
-internal fun categoryIcon(category: NotificationCategory): ImageVector = when (category) {    NotificationCategory.OTP -> Icons.Filled.Lock
+internal fun categoryIcon(category: NotificationCategory): ImageVector = when (category) {
+    NotificationCategory.OTP -> Icons.Filled.Lock
     NotificationCategory.FINANCE -> Icons.Filled.Email
     NotificationCategory.HUMAN_MESSAGE -> Icons.Filled.Face
     NotificationCategory.LOGISTICS -> Icons.Filled.LocationOn

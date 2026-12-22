@@ -1,6 +1,7 @@
 package com.oneeone.intent
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,6 +13,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +27,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -64,7 +66,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.oneeone.intent.feature.common.IntentIcons
 import com.oneeone.intent.feature.common.IntentLoadingState
+import com.oneeone.intent.feature.common.PaletteFlags
 import com.oneeone.intent.feature.health.HealthScreen
 import com.oneeone.intent.feature.inbox.InboxDetailScreen
 import com.oneeone.intent.feature.inbox.InboxScreen
@@ -92,11 +96,19 @@ import com.oneeone.intent.ui.ProfileScreen
 import com.oneeone.intent.ui.SettingsScreen
 import com.oneeone.intent.ui.TourOverlay
 import com.oneeone.intent.ui.TourStep
+import com.oneeone.intent.ui.UiPalette
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 主题偏好要在第一帧之前进主题状态：ViewModel 是在组合里才创建的，等它 init 再写就晚了，
+        // 夜间用户每次冷启动会先按白天渲染一帧，系统栏图标也会停在深色
+        val saved = getSharedPreferences("intent_user", MODE_PRIVATE)
+        UiPalette.dark = saved.getBoolean("theme_dark", false)
+        UiPalette.accentArgb = saved.getInt("accent_argb", 0xFF4A5BC4.toInt())
+        PaletteFlags.dark = UiPalette.dark
+        PaletteFlags.accentArgb = UiPalette.accentArgb
         enableEdgeToEdge()
         setContent {
             IntentTheme {
@@ -130,7 +142,7 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val destinations = listOf(
         TopDestination("home", "首页", Icons.Filled.Home),
         TopDestination("rules", "规则", Icons.AutoMirrored.Filled.List),
-        TopDestination("assistant", "AI", Icons.Filled.Star),
+        TopDestination("assistant", "AI", IntentIcons.Sparkle),
         TopDestination("inbox", "收纳箱", Icons.Filled.Notifications),
         TopDestination("profile", "我的", Icons.Filled.Person),
     )
@@ -198,9 +210,20 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
     val aiCorrections by mainViewModel.aiCorrections.collectAsStateWithLifecycle()
     val cloudAiEnabled by mainViewModel.cloudAiEnabled.collectAsStateWithLifecycle()
     val retentionDays by mainViewModel.retentionDays.collectAsStateWithLifecycle()
-val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
+    val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
     val dataError by mainViewModel.dataError.collectAsStateWithLifecycle()
     val dataLoaded by mainViewModel.dataLoaded.collectAsStateWithLifecycle()
+    val demoResetMessage by mainViewModel.demoResetMessage.collectAsStateWithLifecycle()
+
+    // 演示数据恢复只有成败一句，用 toast 就够；弹过就清掉，转屏不重复提示
+    val demoToastContext = LocalContext.current
+    LaunchedEffect(demoResetMessage) {
+        val message = demoResetMessage
+        if (message != null) {
+            Toast.makeText(demoToastContext, message, Toast.LENGTH_SHORT).show()
+            mainViewModel.clearDemoResetMessage()
+        }
+    }
 
     // 读库通常几十毫秒；只有真的慢到用户会看见空列表时，才把加载态亮出来，避免闪一下
     var showDataLoading by remember { mutableStateOf(false) }
@@ -261,8 +284,9 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     Box(
                         modifier = Modifier.onGloballyPositioned { coords ->
                             val bar = coords.boundsInRoot()
-                            val w = bar.width / 4f
-                            repeat(4) { i ->
+                            val count = destinations.size
+                            val w = bar.width / count
+                            repeat(count) { i ->
                                 anchors["tab$i"] = Rect(
                                     left = bar.left + w * i,
                                     top = bar.top,
@@ -316,11 +340,32 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
             navController = navController,
             startDestination = "home",
             modifier = Modifier.padding(padding),
-            // 引导期间页面直接换，不做淡入淡出，免得上一页还留在画面里和圈叠在一起
-            enterTransition = { if (!onboarded) EnterTransition.None else fadeIn(tween(240)) },
-            exitTransition = { if (!onboarded) ExitTransition.None else fadeOut(tween(240)) },
-            popEnterTransition = { if (!onboarded) EnterTransition.None else fadeIn(tween(240)) },
-            popExitTransition = { if (!onboarded) ExitTransition.None else fadeOut(tween(240)) },
+            // 引导期间页面直接换，不做动画，免得上一页还留在画面里和圈叠在一起。
+            // 平时：底部 tab 之间淡入淡出；进子页从右侧滑进来，返回原路滑回去，跟手的返回手势对得上
+            enterTransition = {
+                when {
+                    !onboarded -> EnterTransition.None
+                    initialState.destination.route in topRoutes && targetState.destination.route in topRoutes ->
+                        fadeIn(tween(220))
+                    else -> slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(220))
+                }
+            },
+            exitTransition = {
+                when {
+                    !onboarded -> ExitTransition.None
+                    initialState.destination.route in topRoutes && targetState.destination.route in topRoutes ->
+                        fadeOut(tween(200))
+                    else -> slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 6 } + fadeOut(tween(220))
+                }
+            },
+            popEnterTransition = {
+                if (!onboarded) EnterTransition.None
+                else slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(220))
+            },
+            popExitTransition = {
+                if (!onboarded) ExitTransition.None
+                else slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(220))
+            },
         ) {
             composable("home") {
                 HomeScreen(
@@ -334,7 +379,7 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     onOpenPermission = { openNotificationAccessSettings(uiContext) },
                     onOpenHealth = { navController.navigate("health") },
                     onOpenRules = { navController.navigate("rules") },
-               onOpenInbox = { navController.navigate("inbox") },
+                    onOpenInbox = { navController.navigate("inbox") },
                     onOpenCompleted = { navController.navigate("profile/completed") },
                     onOpenRecord = { index -> navController.navigate("inbox/detail/$index") },
                     onAnchor = { name, rect -> anchors[name] = rect },
@@ -463,9 +508,9 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     phone = phone,
                     avatar = avatar,
                     avatarImagePath = avatarImagePath,
-                                    ruleCount = rules.size,
+                    ruleCount = rules.size,
                     todayNotificationCount = todayRecordCount,
-                                    onOpenLogin = { navController.navigate("login") },
+                    onOpenLogin = { navController.navigate("login") },
                     onPickAvatarImage = mainViewModel::setAvatarFromGallery,
                     onChangeAvatar = mainViewModel::updateAvatar,
                     onRename = mainViewModel::rename,
@@ -474,11 +519,11 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     onOpenSettings = { navController.navigate("profile/settings") },
                     onOpenRules = { navController.navigate("rules") },
                     onOpenInbox = { navController.navigate("inbox") },
-                customCount = customEntries.size,
-                onOpenCustom = { navController.navigate("profile/custom") },
+                    customCount = customEntries.size,
+                    onOpenCustom = { navController.navigate("profile/custom") },
                     onAnchor = { name, rect -> anchors[name] = rect },
-            onDarkTheme = mainViewModel::setDarkTheme,
-            onAccent = mainViewModel::setAccentColor,
+                    onDarkTheme = mainViewModel::setDarkTheme,
+                    onAccent = mainViewModel::setAccentColor,
                     onOpenCompleted = { navController.navigate("profile/completed") },
                     onReplayTour = mainViewModel::replayOnboarding,
                     accentHistory = accentHistory,
@@ -554,6 +599,7 @@ val detailRuleName by mainViewModel.detailRuleName.collectAsStateWithLifecycle()
                     onOpenPrivacySettings = { navController.navigate("profile/privacy/settings") },
                     onOpenHealth = { navController.navigate("health") },
                     onOpenCorrection = { navController.navigate("profile/correction") },
+                    onRestoreDemoData = mainViewModel::restoreDemoData,
                     onBack = { navController.popBackStack() },
                 )
             }

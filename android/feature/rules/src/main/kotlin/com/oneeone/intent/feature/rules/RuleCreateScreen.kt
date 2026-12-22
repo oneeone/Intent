@@ -69,6 +69,8 @@ private val CardBg: Color
 
 private val DividerSoft: Color
     get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF2A2F3C) else Color(0xFFE7E9F2)
+private val SurfaceSoft: Color
+    get() = if (com.oneeone.intent.feature.common.PaletteFlags.dark) Color(0xFF232733) else Color(0xFFF3F5FA)
 
 private val examples = listOf(
     "把电商促销通知都收起来，不要响",
@@ -273,6 +275,25 @@ private fun StepTwo(
     Text("确认草稿", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
     Spacer(Modifier.height(6.dp))
     Text("规则必须经你确认后才会保存", fontSize = 13.sp, color = TextSecondary)
+    Spacer(Modifier.height(10.dp))
+    // 一句话先讲清这条规则会怎么干活，下面的字段都是给这句话改条件用的
+    Text(
+        text = ruleExplanation(
+            keywords = keywords,
+            categories = selectedCategories,
+            packageNames = packages,
+            window = timeWindow,
+            exceptions = draft.exceptions,
+            action = selectedAction,
+        ),
+        fontSize = 13.sp,
+        lineHeight = 20.sp,
+        color = TextPrimary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BrandIndigo.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    )
     Spacer(Modifier.height(16.dp))
 
     Column(
@@ -306,7 +327,7 @@ private fun StepTwo(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (checked) BrandIndigo else Color(0xFFF3F5FA))
+                        .background(if (checked) BrandIndigo else SurfaceSoft)
                         .border(1.dp, if (checked) BrandIndigo else DividerSoft, RoundedCornerShape(50))
                         .clickable {
                             selectedCategories = if (checked) {
@@ -394,7 +415,7 @@ private fun StepTwo(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFFF3F5FA))
+                .background(SurfaceSoft)
                 .border(1.dp, DividerSoft, RoundedCornerShape(14.dp))
                 .clickable { showApps = true }
                 .padding(14.dp),
@@ -455,7 +476,7 @@ private fun StepTwo(
                 decorationBox = { innerTextField ->
                     Box(
                         modifier = Modifier
-                            .background(Color(0xFFF3F5FA), RoundedCornerShape(10.dp))
+                            .background(SurfaceSoft, RoundedCornerShape(10.dp))
                             .border(1.dp, DividerSoft, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
@@ -686,7 +707,7 @@ private fun EditableChip(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) BrandIndigo else Color(0xFFF3F5FA))
+            .background(if (selected) BrandIndigo else SurfaceSoft)
             .border(1.dp, if (selected) BrandIndigo else DividerSoft, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -725,7 +746,7 @@ private fun TimeField(
             decorationBox = { innerTextField ->
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFFF3F5FA), RoundedCornerShape(10.dp))
+                        .background(SurfaceSoft, RoundedCornerShape(10.dp))
                         .border(1.dp, DividerSoft, RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
@@ -780,6 +801,40 @@ internal fun exceptionsSummary(exceptions: RuleExceptions): String = buildList {
     if (exceptions.categories.isNotEmpty()) add("排除 ${exceptions.categories.size} 个分类")
     if (exceptions.titleKeywords.isNotEmpty()) add("排除标题 ${exceptions.titleKeywords.joinToString("、")}")
 }.joinToString("；")
+
+/**
+ * 把确认页上的当前草稿翻成一句人话：管哪些应用、什么条件、怎么处理、什么时候生效。
+ * 字段一改这句就跟着变，用户不用自己在脑子里拼一遍。
+ */
+internal fun ruleExplanation(
+    keywords: Collection<String>,
+    categories: Set<NotificationCategory>,
+    packageNames: Collection<String>,
+    window: TimeWindow?,
+    exceptions: RuleExceptions,
+    action: DecisionAction,
+): String {
+    val scope = if (packageNames.isEmpty()) "所有应用" else "选中的 ${packageNames.size} 个应用"
+    val trigger = when {
+        keywords.isNotEmpty() -> "收到含「${keywords.joinToString("、")}」的通知"
+        categories.isNotEmpty() -> "收到${categories.joinToString("、") { categoryName(it) }}类通知"
+        else -> "收到通知"
+    }
+    val handling = when (action) {
+        DecisionAction.PROTECT -> "直接放行、照常提醒你"
+        DecisionAction.ALERT -> "提醒你看一眼"
+        DecisionAction.SILENCE -> "静默处理、不打扰你"
+        DecisionAction.ARCHIVE -> "收进收纳箱、不打扰你"
+        DecisionAction.DEFER -> "先攒着、稍后一起给你"
+    }
+    return buildString {
+        append("$scope，${trigger}时$handling。")
+        append("生效时段 ${window?.let { timeWindowSummary(it) } ?: "全天"}")
+        val exceptionsText = exceptionsSummary(exceptions)
+        if (exceptionsText.isNotEmpty()) append("；$exceptionsText 的除外")
+        append("。")
+    }
+}
 
 private fun categoryName(category: NotificationCategory): String = when (category) {
     NotificationCategory.OTP -> "验证码"

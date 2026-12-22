@@ -1,5 +1,6 @@
 package com.oneeone.intent
 
+import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionSource
@@ -12,10 +13,12 @@ import com.oneeone.intent.network.CloudClassification
 import com.oneeone.intent.network.CloudGateway
 import com.oneeone.intent.network.CloudResult
 import com.oneeone.intent.network.MockCloudGateway
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 应用层真实调用 B 侧确认门、云端建议适配的回归。 */
@@ -55,6 +58,86 @@ class AppDecisionWiringTest {
         assertThrows(IllegalArgumentException::class.java) {
             assembleConfirmedRule(draft(requiresConfirmation = false), "rule-local-2")
         }
+    }
+
+    @Test
+    fun `rejected draft adds neither rule nor custom entry`() = runBlocking {
+        val rules = InMemoryRuleRepository()
+        val customEntries = mutableListOf<CustomEntry>()
+        val entry = CustomEntry(
+            id = "rule-rejected",
+            title = "把促销收起来",
+            detail = "促销、广告这类通知，先收进收纳箱",
+            at = "12月22日 22:00",
+        )
+        var committed = false
+
+        val result = ConfirmedDraftCommitter { rule -> rules.save(rule) }.commit(
+            draft = draft(requiresConfirmation = false),
+            id = entry.id,
+            customEntry = entry,
+        ) { savedEntry ->
+            committed = true
+            savedEntry?.let(customEntries::add)
+        }
+
+        assertTrue(result is ConfirmedDraftSaveResult.Rejected)
+        assertFalse(committed)
+        assertTrue(rules.observeRules().first().isEmpty())
+        assertTrue(customEntries.isEmpty())
+    }
+
+    @Test
+    fun `custom entry is added only after rule is persisted`() = runBlocking {
+        val rules = InMemoryRuleRepository()
+        val customEntries = mutableListOf<CustomEntry>()
+        val entry = CustomEntry(
+            id = "rule-saved",
+            title = "把促销收起来",
+            detail = "促销、广告这类通知，先收进收纳箱",
+            at = "12月22日 22:00",
+        )
+        var ruleWasAlreadyPersistedWhenCommitted = false
+
+        val result = ConfirmedDraftCommitter { rule -> rules.save(rule) }.commit(
+            draft = draft(),
+            id = entry.id,
+            customEntry = entry,
+        ) { savedEntry ->
+            ruleWasAlreadyPersistedWhenCommitted = rules.observeRules().first().any { it.id == entry.id }
+            savedEntry?.let(customEntries::add)
+        }
+
+        assertTrue(result is ConfirmedDraftSaveResult.Saved)
+        assertTrue(ruleWasAlreadyPersistedWhenCommitted)
+        assertEquals(listOf(entry), customEntries)
+        assertEquals(listOf(entry.id), rules.observeRules().first().map { it.id })
+    }
+
+    @Test
+    fun `repository failure keeps draft uncommitted so custom entry is not added`() = runBlocking {
+        val customEntries = mutableListOf<CustomEntry>()
+        val entry = CustomEntry(
+            id = "rule-save-fails",
+            title = "把促销收起来",
+            detail = "促销、广告这类通知，先收进收纳箱",
+            at = "12月22日 22:00",
+        )
+        var committed = false
+
+        val result = ConfirmedDraftCommitter { throw IllegalStateException("disk full") }.commit(
+            draft = draft(),
+            id = entry.id,
+            customEntry = entry,
+        ) { savedEntry ->
+            committed = true
+            savedEntry?.let(customEntries::add)
+        }
+
+        assertTrue(result is ConfirmedDraftSaveResult.Failed)
+        assertTrue((result as ConfirmedDraftSaveResult.Failed).message.contains("草稿已保留"))
+        assertFalse(committed)
+        assertTrue(customEntries.isEmpty())
     }
 
     @Test

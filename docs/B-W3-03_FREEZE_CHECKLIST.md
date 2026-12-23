@@ -1,8 +1,8 @@
 # B-W3-03 本地核心冻结清单（草稿）
 
-> 状态：**草稿，待最终联调与全员复核，不是正式冻结记录**（更新于 2026-12-22；`main = 6d59da55`）。B 侧三个 PR 已于 2026-12-22 11:20–11:21（+08）实际合入：`#46` → `38088aa1`、`#67` → `5b15fba0`、`#75` → `6d59da55`；本地核心的云端建议边界、确认门、跨午夜「窗口开始日」、规则/快照同一 Room 事务、schema v1–v4 资产与迁移测试已进入 `main`，下文按实际合入版本改为生效描述。
+> 状态：**草稿，待最终联调与全员复核，不是正式冻结记录**（更新于 2026-12-23；`main = 1ad77483`）。B 侧三个 PR 已于 2026-12-22 11:20–11:21（+08）实际合入：`#46` → `38088aa1`、`#67` → `5b15fba0`、`#75` → `6d59da55`；本地核心的云端建议边界、确认门、跨午夜「窗口开始日」、规则/快照同一 Room 事务、schema v1–v4 资产与迁移测试已进入 `main`。C 侧 `#73` 也已于 2026-12-22 22:06（+08）合入当前 main：merge `1ad77483`（规则解释、演示数据恢复及演示 UI），不改变 B 本地核心语义。下文按实际合入版本回填。
 >
-> **仍待完成的是 `#79` 监听整合、应用接线复核与最终联调证据**：最新复核 head `66ce69b`（2026-12-22 08:00 +08）只同步了旧 `main`，不含本次 #46/#67/#75，也尚未修复 C 指出的系统分组汇总通知落库问题；B 已于 2026-12-22 11:14 对 `66ce69b` 的 B 侧范围重新 APPROVED，但 `#79` 整体未合入。B 已另提应用接线 PR `#80`（head `5abdf154`，Android CI success，三名队友已挂 review）：在 main 上让 `saveDraft` 走 `RuleDraftAssembler`、当前 `simulateIncoming` 经 `CloudSuggestionRouter` 接 `CloudSuggestionDecision`；它尚未评审/合入，且不含 `#79` 的真实通知入口。最终整合版仍需把 `#79` 的 ingress 接入同一路由并重跑模拟器；A/C/D 对正式冻结版的复核与端到端证据补齐前，不去掉「草稿」。
+> **仍待完成的是 `#79` 监听整合、应用接线合入与最终联调证据**：`#79` 仍停在 head `66ce69b`（2026-12-22 08:00 +08），只同步了当时的 main，不含后续 #46/#67/#75/#73；它尚未修复 C 指出的系统分组汇总通知落库问题，对当前 main `1ad77483` 已冲突。B 已于 2026-12-22 11:14 对 `66ce69b` 的 B 侧范围重新 APPROVED，但 `#79` 整体未合入。B 的接线 PR `#80` 已按 A/D 复核意见更新到 **`9301ded154b54f25bf7fc6157498a79376b43e73`**：`saveDraft` 走 `RuleDraftAssembler`，且仅在规则保存成功后新增自定义项、清理草稿归属；失败保留草稿并显示错误。D 已复核 `9301ded` 通过，CI run `51078535808` 的 `verify`、`data-migration-emulator` success；C 的批准在旧提交 `5abdf154`，`9301ded` 仍待 A 复核，尚未合入。`#80` 只接当前 main 的 Mock `simulateIncoming`，不含 `#79` 的真实通知入口；最终整合版仍需把 `#79` 的 ingress 接入同一路由并重跑模拟器，A/C/D 对正式冻结版的复核与端到端证据补齐前，不去掉「草稿」。
 
 ## 1. 范围
 
@@ -35,8 +35,8 @@
 | IF-02「窗口开始日」 | `#67` / `5626f42` | merge `5b15fba0` 已入 `main` | **已生效**：`main` 上 `days=[FRIDAY]`、22:00–07:00 覆盖至周六 06:59，07:00 起不命中；`#79 66ce69b` 尚未同步新 main，仍为旧分支代码 |
 | IF-06 规则与快照同一 Room 事务 | `#75` / `c9a2de9` | merge `6d59da55` 已入 `main` | **已生效**：`main` 的 `AccountStores.open` 传 `database.withTransaction`；内存仓储/单测保持默认直接执行 |
 | IF-06 schema v1–v4 资产、迁移测试与迁移 CI | `#75` / `c9a2de9` | merge `6d59da55` 已入 `main` | **已生效**：`main` 已包含 `schemas/.../{1,2,3,4}.json`、`IntentDatabaseMigrationTest` 与 `data-migration-emulator` 任务 |
-| B-W2-03 云端建议边界与确认门 | `#46` / `a85487b` | merge `38088aa1` 已入 `main` | **核心库已生效**；应用层实际调用点与端到端证据仍待补齐，见 §3.4/§3.5/§9 |
-| IF-06 监听入口同键查重、保留首条记录、裁决与执行结果 | `#79` / `66ce69b` | **未合入** | `main 6d59da55` 仍没有 `:core:processing` 与执行结果存储；只有通用仓储 `save` 的同键整条覆盖。`#79` 的 B 侧已复核，C 指出的汇总通知阻塞未关闭 |
+| B-W2-03 云端建议边界与确认门 | `#46` / `a85487b` | merge `38088aa1` 已入 `main` | **核心库已生效**；应用接线候选 `#80` 最新 `9301ded`，已补保存顺序、失败保留与错误态，D 复核通过、CI success，待 A 复核/合入；端到端证据仍待补齐，见 §3.4/§3.5/§9 |
+| IF-06 监听入口同键查重、保留首条记录、裁决与执行结果 | `#79` / `66ce69b` | **未合入** | 当前 `main 1ad77483` 仍没有 `:core:processing` 与执行结果存储；只有通用仓储 `save` 的同键整条覆盖。`#79` 的 B 侧已复核旧 head，C 指出的汇总通知阻塞未关闭 |
 
 ## 3. 决策语义
 
@@ -68,7 +68,7 @@
 ### 3.5 规则草稿确认门（`#46`，核心库自 merge `38088aa1` 起已在 `main`）
 - `RuleDraftAssembler.assemble(draft, id, version = 1, enabled = true, confirmedByUser: Boolean)`，`confirmedByUser` 无默认值、必须显式传入；
 - 只有 `draft.requiresConfirmation && confirmedByUser` 都为 true 才组装；`id`、`version` 本地生成；确认后的规则可被下一条通知命中（`RuleDraftConfirmationFlowTest` 6 条）；
-- **应用层接线边界**：合入 `#46` 后仍需 `MainViewModel.saveDraft` 实际调用组装器、通知裁决入口接入 `CloudSuggestionDecision`，核心库测试不能直接当作应用端到端通过；接线 PR 与联调证据单独登记，未完成前 B-W2-03 不报完全闭环。
+- **应用层接线边界**：`#80`（最新 head `9301ded`，待 A 复核合入）已让 `MainViewModel.saveDraft` 在确认回调调用组装器，并新增 `ConfirmedDraftCommitter`：规则仓储成功后才能在 `onCommitted` 新增自定义项、清理草稿归属和草稿；确认被拒或仓储失败不新增规则/自定义项、保留草稿并显示错误。`#80` 还把当前 main 的 `simulateIncoming` 经 `CloudSuggestionRouter` 接入 `CloudSuggestionDecision`；它尚未合入，真实通知 ingress 在 `#79`，未完成前 B-W2-03 不报完全闭环。
 
 ## 4. 数据层
 
@@ -91,7 +91,7 @@
   - `seed-logistics` 物流进度提醒：`LOGISTICS`，`ALERT`，priority 60；
   - `seed-promotion` 促销通知安静收纳：`PROMOTION`，keywords `优惠`/`促销`，`ARCHIVE`，priority 40。
 - `FakeNotificationSource.samples(now)` 6 条：登录安全验证（OTP）、账户交易提醒（FINANCE）、包裹状态更新（LOGISTICS）、新消息（HUMAN_MESSAGE）、限时优惠（PROMOTION）、空标题空正文（UNKNOWN）；`postedAt` 取入参 `now`，演示时用固定值；
-- 「恢复演示数据」（C-W3-02，`#73` 当前 head `4b1992a`，已含 #74 与回滚修复，待合入；属 C 侧功能，不在一/二节本地核心冻结范围内）：同一 Room 事务内清空并重建当前账号的规则、通知，事务成功后更新完成态、纠错与偏好；不动账号与登录状态。
+- 「恢复演示数据」（C-W3-02，`#73` 已合入当前 main：merge `1ad77483`，2026-12-22 22:06 +08；包含 #74 与回滚修复；属 C 侧功能，不在一/二节本地核心冻结范围内）：同一 Room 事务内清空并重建当前账号的规则、通知，事务成功后更新完成态、纠错与偏好；不动账号与登录状态。
 
 ## 6. 性能基线
 
@@ -107,8 +107,8 @@
 ## 7. 验证基线
 
 - 合入前在 PR head 上的本地/CI 证据：`#46` 的 `:core:decision:test` 34 条通过；`#67` 的 `:core:rule:test` 26 条、`:core:decision:test` 19 条通过；`#75` 的 `verify` 与 `data-migration-emulator` 通过。它们记录的是各自 PR head 的结果；
-- **合入后 `main`（`6d59da55`）的验证**：Android CI run `50962274032` 的 `verify`、`data-migration-emulator` 均 success。`verify` 已执行 `:core:model:test :core:rule:test :core:safety:test :core:decision:test testDebugUnitTest lintDebug assembleDebug`；迁移制品 `data-migration-emulator-results` 中 `IntentDatabaseMigrationTest` 三条全部 PASSED（`tests=3 failures=0 errors=0 skipped=0`，`:migrateFrom1To4KeepsLegacyRuleAndFillsDefaults`、`:migrateFrom2To4KeepsTimeWindowAndExceptions`、`:migrateFrom3To4KeepsNotificationsAndStartsEmptySnapshotHistory`）。这是 `main` 合入后真实跑出的结果；
-- 应用层接线（B-W2-03 后续）：PR `#80`（head `5abdf154`）让 `saveDraft` 走 `RuleDraftAssembler`、当前 main 的 `simulateIncoming` 经 `CloudSuggestionRouter` 接 `CloudSuggestionDecision`；Android CI run `50963592523`（`verify`、`data-migration-emulator`）success。它尚未评审/合入，且不含 `#79` 的真实通知 ingress，最终应用端到端仍待整合版验证；云端侧为 Mock/`FAKE_ONLY`；
+- **合入后 B 核心所在的 `main`（`6d59da55`，随后当前 main 到 `1ad77483` 仅再合入 C 的 #73）的验证**：Android CI run `50962274032` 的 `verify`、`data-migration-emulator` 均 success。`verify` 已执行 `:core:model:test :core:rule:test :core:safety:test :core:decision:test testDebugUnitTest lintDebug assembleDebug`；迁移制品 `data-migration-emulator-results` 中 `IntentDatabaseMigrationTest` 三条全部 PASSED（`tests=3 failures=0 errors=0 skipped=0`，`:migrateFrom1To4KeepsLegacyRuleAndFillsDefaults`、`:migrateFrom2To4KeepsTimeWindowAndExceptions`、`:migrateFrom3To4KeepsNotificationsAndStartsEmptySnapshotHistory`）。这是 `main` 合入后真实跑出的结果；D 已核对 #46/#67/#75 三组实际 merge SHA 与主分支历史一致；
+- 应用层接线（B-W2-03 后续）：PR `#80` 最新 head `9301ded154b54f25bf7fc6157498a79376b43e73`。`saveDraft` 走 `RuleDraftAssembler`，并改为规则保存成功后才追加同 ID 自定义项、清理草稿；拒绝/写库失败不提交并保留草稿、显示错误。当前 main 的 `simulateIncoming` 经 `CloudSuggestionRouter` 接 `CloudSuggestionDecision`；关闭云 AI 不调用网关，`Failure(code)` 保留原码、未知异常/无响应回退 `NETWORK_UNREACHABLE`，取消继续抛出。新增保存顺序/拒绝/仓储失败三条后 `AppDecisionWiringTest` 共 11 条；Android CI run `51078535808`（`verify`、`data-migration-emulator`）success。D 已于 2026-12-23 复核 `9301ded` 通过，并在临时 JVM HTTP 适配器联调中报告 78 项通过及拒绝/写库失败后修改重试、本地规则优先、503/429/停服保护；该证据是本机 HTTP + JVM、H2、Mock/`FAKE_ONLY`，未替换正式网络实现，也不含 `#79` 的真实通知 ingress或真机验收；
 - 真机与厂商 ROM 行为不在本地核心验证范围，仍标 `DEVICE_REQUIRED`。
 
 ## 8. 变更规则
@@ -118,11 +118,11 @@
 
 ## 9. 待回填
 
-- 生效基线：`main = 6d59da55`（2026-12-22 12:00 +08 左右核对）；B 的 `#46/#67/#75` 已实际合入。`#79` 最新复核 head `66ce69b` 只同步旧 main，尚未合入；
+- 生效基线：当前 `main = 1ad77483`（2026-12-23 核对）；B 的 `#46/#67/#75` 已在其中，C 的 `#73` 已 merge `1ad77483`（2026-12-22 22:06 +08，仅 C 侧解释/演示与恢复数据）。`#79` 最新复核 head `66ce69b` 只同步旧 main，尚未合入且与当前 main 冲突；
 - IF-02「窗口开始日」生效版本：**已回填** `#67` 的 merge commit `5b15fba0`（main 已生效；`#79 66ce69b` 同步新 main 前仍带旧语义）；
 - IF-06 同一 Room 事务、schema 资产、迁移测试生效版本：**已回填** `#75` 的 merge commit `6d59da55`（main CI `50962274032` verify + migration-emulator success，迁移 3/3）；
-- B-W2-03 核心交付基线：**已回填** `#46` 的 merge commit `38088aa1`（核心库 `CloudSuggestionDecision` / `RuleDraftAssembler` / `CloudClassificationOutcome` 已进 main）；应用层接线候选 PR `#80` head `5abdf154`，CI success，待复核合入；
+- B-W2-03 核心交付基线：**已回填** `#46` 的 merge commit `38088aa1`（核心库 `CloudSuggestionDecision` / `RuleDraftAssembler` / `CloudClassificationOutcome` 已进 main）；应用层接线 PR `#80` 最新 head `9301ded154b54f25bf7fc6157498a79376b43e73`，基 main `1ad77483`，CI run `51078535808` 两项 success，D 复核通过；尚未合入，待 A 复核后回填实际 merge commit；
 - IF-06 监听入口查重与执行结果口径生效版本：仍待回填 `#79`（或最终替代提交）的 merge commit SHA；当前 `#79` 整体未合入，系统分组汇总通知阻塞未关闭；
-- 端云联调结果（B-W2-03）：核心库单测与 `#80` 应用层 JVM 测试已验证 Mock 建议、失败码、异常回退、本地规则优先与确认门，验证等级 **FAKE_ONLY / Mock**；最终整合版仍需把 `#79` 的监听裁决入口接到 `CloudSuggestionRouter`（或等价适配），在包含 A 的通知主链与 B/C/D 改动的同一候选版本上重跑模拟器并补证据；真实模型/真实网络仍未验证；
+- 端云联调结果（B-W2-03）：核心库单测与 `#80` 应用层 JVM 测试已验证 Mock 建议、失败码、异常回退、本地规则优先、确认门及保存成功/失败顺序，验证等级 **FAKE_ONLY / Mock**。D 在 #82 `95526fb` 报告用 #80 `9301ded` 的 Kotlin 逻辑与临时 HTTP 适配器接到 local-demo Jar，验证拒绝、写库失败后修改重试、本地优先、503/429 与停服保护；这是本机 HTTP + JVM，正式 Android 网络装配未替换，真实模型未加载。最终整合版仍需把 `#79` 的监听裁决入口接到 `CloudSuggestionRouter`（或等价 suspend 适配），在包含 A 通知主链与 B/C/D 改动的同一候选版本重跑模拟器并补证据；真实模型/真机与系统监听整合仍未验证；
 - 正式冻结条件：以上合入提交经实际 diff/CI 核对并回填、端到端结果补齐、A/C/D 复核通过后，才能去掉文首「草稿」并声明本地核心冻结；
 - 复合索引（可选）：若 C 要求则排 v5 迁移（`MIGRATION_4_5` + `5.json` + 迁移测试）。

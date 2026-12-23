@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 class NotificationIngressProcessor(
     private val notificationRepository: NotificationRepository,
     private val rulesProvider: suspend () -> List<Rule>,
-    private val decide: (NotificationEnvelope, List<Rule>) -> DecisionResult = LocalDecisionService()::decide,
+    private val decide: suspend (NotificationEnvelope, List<Rule>) -> DecisionResult = LocalDecisionService()::decide,
     private val maxRecentKeys: Int = DEFAULT_MAX_RECENT_KEYS,
 ) {
     private val mutex = Mutex()

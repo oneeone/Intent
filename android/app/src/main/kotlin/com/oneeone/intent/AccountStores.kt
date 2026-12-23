@@ -1,6 +1,7 @@
 package com.oneeone.intent
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.oneeone.intent.data.IntentDatabase
 import com.oneeone.intent.data.NotificationRepository
 import com.oneeone.intent.data.RoomNotificationRepository
@@ -24,6 +25,11 @@ internal data class AccountRepositories(
     /** 规则快照：解释页要按决策时刻还原当时的规则名，不能只看当前规则。 */
     val snapshots: RuleSnapshotRepository,
     val persistent: Boolean = true,
+    /**
+     * 同一账号库的事务执行器：Room 装配时走 `database.withTransaction`，
+     * 内存兜底没有事务，直接执行。演示数据清空重建要整体原子，不能清到一半失败。
+     */
+    val inTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 )
 
 /**
@@ -82,12 +88,16 @@ internal class AccountStores(context: Context) {
         val snapshots = RoomRuleSnapshotRepository(database.ruleSnapshotDao())
         return AccountRepositories(
             // 快照写入挂在保存规则的同一处：手填规则和 AI 生成的规则都只调 save，历史不会漏记。
+            // 两次写放进同一个 Room 事务：规则表与 rule_snapshots 表要么一起成功、要么一起回滚。
             rules = SnapshottingRuleRepository(
                 delegate = RoomRuleRepository(database.ruleDao()),
                 snapshots = snapshots,
+                inTransaction = { block -> database.withTransaction { block() } },
             ),
             notifications = RoomNotificationRepository(database.notificationDao()),
             snapshots = snapshots,
+            // 演示数据恢复、规则与快照等跨表写入都走同一账号库的事务。
+            inTransaction = { block -> database.withTransaction { block() } },
         )
     }
 }

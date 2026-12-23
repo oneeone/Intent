@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -200,8 +202,18 @@ fun AssistantScreen(
                 value = input,
                 onValueChange = { input = it.take(120) },
                 placeholder = { Text("说一句就能定规则，比如外卖通知全部静默", fontSize = 13.sp, color = TextSecondary) },
-                shape = RoundedCornerShape(14.dp),
+                textStyle = TextStyle(fontSize = 14.sp, color = TextPrimary, lineHeight = 20.sp),
+                shape = RoundedCornerShape(16.dp),
                 maxLines = 3,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = SurfaceSoft,
+                    unfocusedContainerColor = SurfaceSoft,
+                    focusedBorderColor = BrandIndigo,
+                    unfocusedBorderColor = StrokeSoft,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    cursorColor = BrandIndigo,
+                ),
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
@@ -229,14 +241,25 @@ fun AssistantScreen(
         var correctionText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCorrection = false },
-            title = { Text("错误反馈", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            containerColor = CardBg,
+            title = { Text("错误反馈", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary) },
             text = {
                 Column {
                     OutlinedTextField(
                         value = correctionText,
                         onValueChange = { correctionText = it.take(80) },
                         placeholder = { Text("比如：外卖的通知不用收起来", fontSize = 13.sp, color = TextSecondary) },
+                        textStyle = TextStyle(fontSize = 14.sp, color = TextPrimary),
                         shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SurfaceSoft,
+                            unfocusedContainerColor = SurfaceSoft,
+                            focusedBorderColor = BrandIndigo,
+                            unfocusedBorderColor = StrokeSoft,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            cursorColor = BrandIndigo,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

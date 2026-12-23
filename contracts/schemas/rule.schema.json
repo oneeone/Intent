@@ -36,7 +36,7 @@
     "version": { "type": "integer", "minimum": 1, "default": 1 },
     "timeWindow": {
       "type": ["object", "null"],
-      "description": "规则生效的时间窗口，所有时间窗均为左闭右开：startMinute 含、endMinute 不含。endMinute 小于 startMinute 表示跨午夜，此时命中条件为 nowMinute >= startMinute 或 nowMinute < endMinute；不跨午夜时命中条件为 startMinute <= nowMinute 且 nowMinute < endMinute。days 按触发时刻所在的自然日判定：只有该自然日的星期在 days 内才生效，因此 days=[FRIDAY] 的 22:00→07:00 只覆盖周五 22:00 至 23:59，周六凌晨不命中；若要覆盖跨夜整段，需把周六一并纳入 days。",
+      "description": "规则生效的时间窗口，所有时间窗均为左闭右开：startMinute 含、endMinute 不含。endMinute 小于 startMinute 表示跨午夜，此时命中条件为 nowMinute >= startMinute 或 nowMinute < endMinute；不跨午夜时命中条件为 startMinute <= nowMinute 且 nowMinute < endMinute。days 表示时间窗开始所在的自然日：不跨午夜时即触发时刻的自然日；跨午夜时，后半天（nowMinute < endMinute）按前一天的星期判定，即 days=[FRIDAY] 的 22:00→07:00 覆盖周五 22:00 至周六 06:59，周六 07:00 起不再命中。",
       "additionalProperties": false,
       "required": ["startMinute", "endMinute"],
       "properties": {

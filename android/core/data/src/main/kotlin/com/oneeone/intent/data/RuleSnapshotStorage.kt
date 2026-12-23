@@ -137,23 +137,25 @@ class InMemoryRuleSnapshotRepository(initial: List<RuleSnapshot> = emptyList()) 
 /**
  * 在保存规则的同一处顺带写快照的装饰器。
  *
- * 顺序是先落当前规则、再写快照：写快照失败时规则本身仍然有效，用户看到的规则是新版，
- * 只是历史少一条，比反过来「历史有、当前没有」更容易解释。
- *
- * 两张表不在同一个事务里。Room 的事务要拿到 `RoomDatabase` 才能开，这里只持有 DAO；
- * 收口到事务属于 `B-W3-02` 的数据库收尾范围，届时把两次写包进 `withTransaction`。
+ * 顺序是先落当前规则、再写快照。[inTransaction] 决定这两次写是否原子：
+ * - Room 装配（[AccountStores]）传 `database.withTransaction`，两次写同一事务，要么都成功要么都回滚；
+ * - 内存仓储与单元测试走默认实现（直接执行），写快照失败时规则本身仍然有效，
+ *   只是历史少一条，比反过来「历史有、当前没有」更容易解释。
  */
 class SnapshottingRuleRepository(
     private val delegate: RuleRepository,
     private val snapshots: RuleSnapshotRepository,
     private val now: () -> Long = System::currentTimeMillis,
+    private val inTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) : RuleRepository {
 
     override fun observeRules(): Flow<List<Rule>> = delegate.observeRules()
 
     override suspend fun save(rule: Rule) {
-        delegate.save(rule)
-        snapshots.record(RuleSnapshot(rule = rule, savedAtEpochMillis = now()))
+        inTransaction {
+            delegate.save(rule)
+            snapshots.record(RuleSnapshot(rule = rule, savedAtEpochMillis = now()))
+        }
     }
 
     override suspend fun delete(id: String) = delegate.delete(id)

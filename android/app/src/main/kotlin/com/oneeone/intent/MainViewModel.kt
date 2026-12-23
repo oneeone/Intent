@@ -11,6 +11,7 @@ import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
 import com.oneeone.intent.data.InMemoryRuleSnapshotRepository
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.data.NotificationRepository
 import com.oneeone.intent.data.RuleRepository
 import com.oneeone.intent.data.RuleSnapshotRepository
 import com.oneeone.intent.decision.LocalDecisionService
@@ -91,6 +92,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val localDecisionService = LocalDecisionService()
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
+    private val cloudSuggestionRouter = CloudSuggestionRouter(cloudGateway)
 
     private val seedRules = listOf(
         Rule(
@@ -126,6 +128,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var identity: String = prefs.getString("identity", null) ?: "guest"
     private val repositories = MutableStateFlow(openRepositories(identity))
+    /** 恢复演示数据的一次性结果提示；页面弹完调 [clearDemoResetMessage]。 */
+    private val _demoResetMessage = MutableStateFlow<String?>(null)
+    val demoResetMessage = _demoResetMessage.asStateFlow()
+
+    fun clearDemoResetMessage() {
+        _demoResetMessage.value = null
+    }
+
+    private val notificationRepository: NotificationRepository get() = repositories.value.notifications
     private val ruleRepository: RuleRepository get() = repositories.value.rules
 
     /**
@@ -554,34 +565,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveDraft(draft: RuleDraft) {
         val newId = "rule-${System.currentTimeMillis()}"
-        if (draftFromAssistant) {
-            draftFromAssistant = false
-            addCustomEntry(
-                CustomEntry(
-                    id = newId,
-                    title = pendingTitle.ifBlank { draft.name },
-                    detail = pendingDetail,
-                    at = nowText(),
-                ),
+        val customEntry = if (draftFromAssistant) {
+            CustomEntry(
+                id = newId,
+                title = pendingTitle.ifBlank { draft.name },
+                detail = pendingDetail,
+                at = nowText(),
             )
+        } else {
+            null
         }
         viewModelScope.launch {
-            ruleRepository.save(
-                Rule(
-                    id = newId,
-                    name = draft.name,
-                    enabled = true,
-                    packageNames = draft.packageNames,
-                    keywords = draft.keywords,
-                    categories = draft.categories,
-                    action = draft.action,
-                    priority = draft.priority,
-                    version = 1,
-                    timeWindow = draft.timeWindow,
-                    exceptions = draft.exceptions,
-                ),
+            val result = ConfirmedDraftCommitter(
+                saveRule = { ruleRepository.save(it) },
+            ).commit(
+                draft = draft,
+                id = newId,
+                customEntry = customEntry,
+                onCommitted = { entry ->
+                    if (entry != null) addCustomEntry(entry)
+                    draftFromAssistant = false
+                },
             )
-            _draft.value = null
+            when (result) {
+                is ConfirmedDraftSaveResult.Saved -> _draft.value = null
+                is ConfirmedDraftSaveResult.Rejected,
+                is ConfirmedDraftSaveResult.Failed,
+                -> _compileFailure.value = CompileFailure(result.message, retryable = false)
+            }
         }
     }
 
@@ -729,7 +740,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
             )
-            val decision = localDecisionService.decide(envelope, stores.rules.observeRules().first())
+            val decision = cloudSuggestionRouter.decide(
+                envelope = envelope,
+                rules = stores.rules.observeRules().first(),
+                cloudEnabled = _cloudAiEnabled.value,
+            )
             stores.notifications.save(NotificationRecord(envelope, decision))
         }
     }
@@ -867,6 +882,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             editor.apply()
+        }
+    }
+
+    /**
+     * 设置页的「恢复演示数据」：把当前账号换回刚安装时的样子。
+     *
+     * 规则、通知、完成态、纠错全部重来，播种标记重置；账号和登录状态不动。
+     * 演示前点一次就能回到同一条起跑线，不用卸载重装。
+     */
+    fun restoreDemoData() {
+        viewModelScope.launch {
+            val id = identity
+            val stores = repositories.value
+            // 库内清空与重建同一事务：失败时原数据回滚，偏好与界面状态也不动
+            val done = runCatching {
+                restoreDemoDataInStores(
+                    stores = stores,
+                    seedRules = seedRules,
+                    initialRecords = buildInitialRecords(),
+                )
+            }
+            if (done.isSuccess) {
+                completedAt.value = emptyMap()
+                _corrections.value = emptyList()
+                prefs.edit()
+                    .putString(storeKey("completed", id), LocalStore.encodeCompleted(emptyMap()))
+                    .putString(storeKey("corrections", id), LocalStore.encodeCorrections(emptyList()))
+                    .putBoolean(storeKey("seeded", id), true)
+                    .putBoolean(storeKey("cleared", id), false)
+                    .putStringSet("ai_corrections", emptySet())
+                    .putStringSet("corrected_ids", emptySet())
+                    .apply()
+                _demoResetMessage.value = "演示数据已恢复"
+            } else {
+                _demoResetMessage.value = "恢复失败，请检查本机存储后再试"
+            }
         }
     }
 
@@ -1018,7 +1069,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val processor = NotificationIngressProcessor(
             notificationRepository = stores.notifications,
             rulesProvider = { stores.rules.observeRules().first() },
-            decide = localDecisionService::decide,
+            decide = { envelope, rules ->
+                cloudSuggestionRouter.decide(
+                    envelope = envelope,
+                    rules = rules,
+                    cloudEnabled = _cloudAiEnabled.value,
+                )
+            },
         )
         ingressProcessor = processor
         val executions = DecisionExecutionStore(prefs, id)

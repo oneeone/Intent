@@ -8,9 +8,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.oneeone.intent.CodeRequestState
 import com.oneeone.intent.data.NotificationRecord
+import com.oneeone.intent.CodeRequestState
 import com.oneeone.intent.feature.inbox.InboxDetailScreen
 import com.oneeone.intent.feature.rules.RulesScreen
 import com.oneeone.intent.model.AppRunState
@@ -21,7 +22,9 @@ import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.HealthState
 import com.oneeone.intent.model.NotificationEnvelope
 import com.oneeone.intent.model.RiskLevel
+import com.oneeone.intent.model.Rule as IntentRule
 import com.oneeone.intent.model.VerificationLevel
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,6 +145,33 @@ class KeyScreensTest {
     }
 
     @Test
+    fun rules_delete_needs_confirm() {
+        val deleted = mutableListOf<String>()
+        rule.setContent {
+            IntentTheme {
+                RulesScreen(
+                    rules = listOf(
+                        IntentRule(id = "rule-1", name = "家人消息必达", action = DecisionAction.PROTECT, priority = 90),
+                    ),
+                    onCreateRule = {},
+                    onManualCreate = {},
+                    onToggleRule = {},
+                    onDeleteRule = { deleted += it },
+                    onEditRule = {},
+                )
+            }
+        }
+        // 点卡片右下角「删除」只弹确认，不能直接删；点「取消」什么都不发生
+        rule.onNodeWithText("删除").performClick()
+        rule.onNodeWithText("删除这条规则？").assertIsDisplayed()
+        rule.onNodeWithText("取消").performClick()
+        assertEquals(0, deleted.size)
+        rule.onNodeWithText("删除").performClick()
+        rule.onNodeWithText("确认删除").performClick()
+        assertEquals(listOf("rule-1"), deleted)
+    }
+
+    @Test
     fun home_unconfigured_shows_permission_entry() {
         rule.setContent {
             IntentTheme {
@@ -212,6 +242,36 @@ class KeyScreensTest {
         // 清除前必须把删什么、留什么摊开说清楚
         rule.onNodeWithText("会删除：").assertIsDisplayed()
         rule.onNodeWithText("· 已建好的规则").assertIsDisplayed()
+    }
+
+    @Test
+    fun settings_demo_restore_needs_confirm() {
+        var restored = 0
+        rule.setContent {
+            IntentTheme {
+                SettingsScreen(
+                    nickname = "测试",
+                    phone = "13800000000",
+                    cacheSizeMb = 0f,
+                    onClearCache = {},
+                    onLogout = {},
+                    onOpenPrivacy = {},
+                    onOpenPrivacySettings = {},
+                    onOpenHealth = {},
+                    onOpenCorrection = {},
+                    onRestoreDemoData = { restored += 1 },
+                    onBack = {},
+                )
+            }
+        }
+        rule.onNodeWithText("恢复演示数据").performScrollTo().performClick()
+        // 覆盖当前账号的数据，必须先确认一次，点「取消」不能真的动
+        rule.onNodeWithText("恢复演示数据？").assertIsDisplayed()
+        rule.onNodeWithText("取消").performClick()
+        assertEquals(0, restored)
+        rule.onNodeWithText("恢复演示数据").performScrollTo().performClick()
+        rule.onNodeWithText("恢复").performClick()
+        assertEquals(1, restored)
     }
 
     private fun fakeHealthState(state: AppRunState): HealthState = HealthState(

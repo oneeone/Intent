@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.oneeone.intent.gateway.ModelGateway;
 import com.oneeone.intent.gateway.ModelOutputValidator;
+import com.oneeone.intent.gateway.ModelProfile;
 import com.oneeone.intent.gateway.ModelResult;
 import com.oneeone.intent.gateway.ModelTask;
 import com.oneeone.intent.gateway.ModelTaskType;
@@ -62,7 +63,9 @@ public class RuleCompilationService {
 
         return new RuleDraftResponse(
                 ruleDraft,
-                List.of("当前为确定性 Mock 结果，保存前必须由用户确认"),
+                List.of(result.profile() != null && ModelProfile.PROVIDER_MOCK.equals(result.profile().provider())
+                        ? "当前为确定性 Mock 结果，保存前必须由用户确认"
+                        : "模型生成的草案可能有误，请核对条件和动作后确认保存"),
                 result.profile()
         );
     }

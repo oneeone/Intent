@@ -5,17 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * 组装 {@link ModelGateway}。当前只提供两种实现：
- * <ul>
- *   <li>{@code intent.mock-mode=true}：确定性 Mock 模型（首个接入的模型）。</li>
- *   <li>{@code intent.mock-mode=false}：不可用实现，统一返回 {@code SERVICE_UNAVAILABLE}，
- *       直到后续接入真实模型供应商。</li>
- * </ul>
- *
- * <p>无论哪种实现，外层统一套 {@link CircuitBreakerModelGateway}，
- * 保证连续失败达到阈值后进入熔断，冷却期内不再调用下游。
- */
+/** 默认 Mock。只有显式关闭 Mock 并启用本机接入时才允许调用回环模型。 */
 @Configuration
 public class ModelGatewayConfig {
 
@@ -23,6 +13,9 @@ public class ModelGatewayConfig {
     public ModelGateway modelGateway(
             ObjectMapper objectMapper,
             @Value("${intent.mock-mode:true}") boolean mockMode,
+            @Value("${intent.model.local.enabled:false}") boolean localEnabled,
+            @Value("${intent.model.local.port:0}") int localPort,
+            @Value("${intent.model.local.id:}") String localModelId,
             @Value("${intent.model.circuit-breaker-failure-threshold:3}") int failureThreshold,
             @Value("${intent.model.circuit-breaker-cooldown-ms:30000}") long cooldownMs,
             @Value("${intent.model.timeout-ms:1500}") long timeoutMs,
@@ -30,9 +23,14 @@ public class ModelGatewayConfig {
             @Value("${intent.model.cache-ttl-ms:60000}") long cacheTtlMs,
             @Value("${intent.model.cache-max-entries:256}") int cacheMaxEntries
     ) {
-        ModelGateway delegate = mockMode
-                ? new MockModelGateway(objectMapper)
-                : new UnavailableModelGateway("真实模型尚未接入（intent.mock-mode=false）");
+        ModelGateway delegate;
+        if (mockMode) {
+            delegate = new MockModelGateway(objectMapper);
+        } else if (localEnabled) {
+            delegate = new LocalModelGateway(objectMapper, localPort, localModelId, timeoutMs);
+        } else {
+            delegate = new UnavailableModelGateway("未启用本机模型");
+        }
 
         // 由内到外：超时 → 缓存 → 熔断，保证失败与慢请求都进入熔断统计，
         // 缓存命中则不触碰下游，也无需等待超时预算。

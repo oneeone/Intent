@@ -55,7 +55,9 @@ try {
             $p = $item.modelProfile
             if ("$($p.provider)/$($p.modelId)/$($p.promptVersion)/$($p.schemaVersion)" -cne 'mock/intent-mock-1/prompt-v1/1.0') { throw 'Unexpected model profile' }
         }
-        Write-Output 'PASS UP, version, confirmation, 429 Retry-After, isolated classification, OTP protection'
+        $card = Invoke-IntentCheck 'notifications/classify' @{eventId='synthetic-02';packageName='example.demo';title='限时优惠';content='尾号 [BANK_CARD] 请核对'} 200 OK
+        if ($card.reasonCode -ne 'FINANCE_PROTECTED' -or $card.suggestedAction -ne 'PROTECT') { throw 'Card not protected' }
+        Write-Output 'PASS UP, version, confirmation, 429 Retry-After, isolated classification, OTP and card protection'
     }
     $lines = Get-Content $log -Raw
     if ($lines.Contains('synthetic-marker') -or $lines.Contains($auth.token) -or !$lines.Contains('operation=classify status=')) { throw 'Log check failed' }

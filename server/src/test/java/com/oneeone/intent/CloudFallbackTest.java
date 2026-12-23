@@ -73,6 +73,7 @@ class CloudFallbackTest {
                 .andExpect(header().string("X-Request-Id", code))
                 .andExpect(jsonPath("$.requestId").value(code))
                 .andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.message").value(ErrorCode.valueOf(code).getDefaultMessage()))
                 .andExpect(jsonPath("$.retryable").value(true))
                 .andExpect(jsonPath("$.data").doesNotExist())
                 .andExpect(content().string(not(containsString("private-marker"))));

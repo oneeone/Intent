@@ -67,6 +67,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Calendar
 
 /** 一天的毫秒数，保留周期按自然天算。 */
@@ -1033,6 +1036,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val stores = repositories.value
                 try {
                     initialiseAccount(id, stores)
+                    maybeCreateDailyDigest(id, stores)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -1071,6 +1075,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Persist one stable grouped record after the configured digest time.
+     *
+     * Opening the app or receiving a notification after the configured time creates the digest
+     * once. A future background worker can call this method without changing the record semantics.
+     */
+    private suspend fun maybeCreateDailyDigest(id: String, stores: AccountRepositories) {
+        if (!_dailyDigest.value) return
+        val now = System.currentTimeMillis()
+        val zoneId = ZoneId.systemDefault()
+        val zonedNow = Instant.ofEpochMilli(now).atZone(zoneId)
+        val configured = runCatching {
+            val parts = _rememberTime.value.split(':')
+            require(parts.size == 2)
+            LocalTime.of(parts[0].toInt(), parts[1].toInt())
+        }.getOrNull() ?: return
+        if (zonedNow.toLocalTime().isBefore(configured)) return
+
+        val digest = DailyDigestBuilder.build(
+            records = stores.notifications.observeRecords().first(),
+            date = zonedNow.toLocalDate(),
+            nowEpochMillis = now,
+            zoneId = zoneId,
+        ) ?: return
+
+        stores.notifications.save(digest)
+        val execution = actionExecutor.execute(digest.envelope.notificationKey, digest.decision)
+        val updated = _decisionExecutions.value + (digest.envelope.notificationKey to execution)
+        if (stores.persistent) DecisionExecutionStore(prefs, id).write(updated)
+        if (id == identity && stores === repositories.value) {
+            _decisionExecutions.value = updated
+        }
+    }
+
     private fun startNotificationIngress(id: String, stores: AccountRepositories) {
         val processor = NotificationIngressProcessor(
             notificationRepository = stores.notifications,
@@ -1100,6 +1138,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         val updated = _decisionExecutions.value + (envelope.notificationKey to execution)
                         if (stores.persistent) executions.write(updated)
                         _decisionExecutions.value = updated
+                        maybeCreateDailyDigest(id, stores)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1234,6 +1273,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setDailyDigest(enabled: Boolean) {
         _dailyDigest.value = enabled
         prefs.edit().putBoolean("daily_digest", enabled).apply()
+        if (enabled) {
+            viewModelScope.launch {
+                recordWrites.withLock { maybeCreateDailyDigest(identity, repositories.value) }
+            }
+        }
     }
 
     fun logout() {
@@ -1259,6 +1303,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setRememberTime(value: String) {
         _rememberTime.value = value
         prefs.edit().putString("remember_time", value).apply()
+        viewModelScope.launch {
+            recordWrites.withLock { maybeCreateDailyDigest(identity, repositories.value) }
+        }
     }
 
     fun setPreferenceTone(value: String) {

@@ -589,9 +589,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             when (result) {
                 is ConfirmedDraftSaveResult.Saved -> _draft.value = null
-                is ConfirmedDraftSaveResult.Rejected,
-                is ConfirmedDraftSaveResult.Failed,
-                -> _compileFailure.value = CompileFailure(result.message, retryable = false)
+                is ConfirmedDraftSaveResult.Rejected -> {
+                    _compileFailure.value = CompileFailure(result.message, retryable = false)
+                }
+                is ConfirmedDraftSaveResult.Failed -> {
+                    _compileFailure.value = CompileFailure(result.message, retryable = true)
+                }
             }
         }
     }

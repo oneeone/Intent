@@ -6,9 +6,9 @@
 
 冻结后规则：C 只通过接口访问数据层，不直接触碰 DAO 或实体类。改动方法签名视为契约变更，需要同步更新本文档与 Fake 实现。
 
-> 生效状态（2026-12-22）：`main` 为 `6d59da55`。B 侧三个 PR 已实际合入：`#46` → `38088aa1`（云端建议边界与 RuleDraft 本地组装）、`#67` → `5b15fba0`（跨午夜「窗口开始日」语义与安全/断网测试）、`#75` → `6d59da55`（规则/快照同一 Room 事务、schema v1–v4 资产、迁移测试与迁移 CI）。因此 **IF-02「窗口开始日」与 IF-06 的事务、schema 资产、迁移测试自上述合并提交起已在 `main` 生效**，下文相关段落已改为生效描述。
+> 生效状态（2026-12-23）：`main` 为 `1ad77483`。B 侧三个 PR 已实际合入：`#46` → `38088aa1`（云端建议边界与 RuleDraft 本地组装）、`#67` → `5b15fba0`（跨午夜「窗口开始日」语义与安全/断网测试）、`#75` → `6d59da55`（规则/快照同一 Room 事务、schema v1–v4 资产、迁移测试与迁移 CI）。C 的 `#73` 随后于 2026-12-22 22:06（+08）合入，merge `1ad77483` 含规则解释、演示数据恢复与演示 UI，不改变本文的仓储接口。因此 **IF-02「窗口开始日」与 IF-06 的事务、schema 资产、迁移测试自上述合并提交起已在 `main` 生效**，下文相关段落已改为生效描述。
 >
-> **仍未合入的是 `#79`**（最新复核 head `66ce69b`；先同步了旧 `main`，不含本次 #46/#67/#75 合入）：监听入口同键查重并保留首条记录/裁决/执行结果、`deletePostedBefore` 默认方法仍属 `#79` 待合入口径，下面保留待合入标注。通用仓储 `save` 的同键整条覆盖已在 `main`；不要把两种写入层混写。
+> **仍未合入的是 `#79`**（最新复核 head `6b959155`，已同步 `main 1ad77483`，分支包含 #46/#67/#75/#73 基线）：监听入口同键查重并保留首条记录/裁决/执行结果、`deletePostedBefore` 默认方法仍属 `#79` 待合入口径，下面保留待合入标注。B 于 2026-12-23 对 `6b959155` 的复核为 **CHANGES_REQUESTED**（[评审记录](https://github.com/oneeone/Intent/pull/79#pullrequestreview-6479346931)），监听整合仍未通过验收。通用仓储 `save` 的同键整条覆盖已在 `main`；不要把两种写入层混写。
 
 ## 为什么是文档不是 schema
 
@@ -52,12 +52,12 @@ interface NotificationRepository {
 | `containsNotification(notificationKey)` | 当前账号的仓储里该通知键是否已落库。接口带默认实现，扫当前仓储的全量流；`Room` 与 `InMemory` 覆盖成按主键单点查询。仓储自身不调用它拦截写入 |
 | `save(record)` | 通用写入口：按 `notificationKey` 主键整条 upsert/覆盖。Room 用 `OnConflictStrategy.REPLACE`，InMemory 先过滤同键再追加；同一键再次 `save` 会把旧记录的 `eventId`、正文与裁决一并替换。本方法**不做**「保留首条」判断，也不写代理提醒执行结果 |
 | `clear()` | 清空当前账号仓储的全部记录，用于「清空收纳箱」「清除本机数据」以及按时间清理的回退实现 |
-| `deletePostedBefore(cutoff)` | 仅由 `#79` 引入、**尚未合入 `main`**：删除 `postedAtEpochMillis < cutoff` 的记录。接口默认实现扫描当前仓储后 `clear()` 再写回保留项，Room 覆盖为单条 `DELETE`，InMemory 覆盖为按时间过滤；供保留周期清理使用 |
+| `deletePostedBefore(cutoff)` | 由 `#79` 引入、**尚未合入 `main`**（最新 head `6b959155`）：删除 `postedAtEpochMillis < cutoff` 的记录。接口默认实现扫描当前仓储后 `clear()` 再写回保留项，Room 覆盖为单条 `DELETE`，InMemory 覆盖为按时间过滤；供保留周期清理使用 |
 
 **通知写入分两层，不能把仓储层当成监听去重：**
 
 - **仓储层（通用 `save`）**：`main`（`6d59da55`）已具备。同键重复保存就是整条覆盖，是否保留首条由调用方决定。
-- **监听主链路（`NotificationIngressProcessor`，由整合 PR `#79` 引入，尚未合入 `main`；最新 head `66ce69b`）**：在调用 `save` 之前，先用当前账号仓储的 `containsNotification(notificationKey)` 加内存中的在途/近期键查重。重复投递直接返回 `Duplicate`，不重新裁决、不 `save`、不重新执行代理提醒；因此首条记录、裁决与首份执行结果都被保留，后次投递的 `eventId`/正文不会生效。进程重启或处理器重建后内存为空，仍会先查库拒绝已落库的键；运行期清空或过期删除记录后，处理器同时清空近期键缓存。同键只更新正文不覆盖首条，属于待单独定义的行为。
+- **监听主链路（`NotificationIngressProcessor`，由整合 PR `#79` 引入，尚未合入 `main`；最新 head `6b959155`，B 复核 CHANGES_REQUESTED）**：在调用 `save` 之前，先用当前账号仓储的 `containsNotification(notificationKey)` 加内存中的在途/近期键查重。重复投递直接返回 `Duplicate`，不重新裁决、不 `save`、不重新执行代理提醒；因此首条记录、裁决与首份执行结果都被保留，后次投递的 `eventId`/正文不会生效。进程重启或处理器重建后内存为空，仍会先查库拒绝已落库的键；运行期清空或过期删除记录后，处理器同时清空近期键缓存。同键只更新正文不覆盖首条，属于待单独定义的行为。上述是入口处理器语义；`#79` 的系统分组汇总过滤、应用保存流程与每日汇总仍有阻塞，详见该 PR 评审，不表示监听整合已验收。
 - **执行结果**：代理提醒结果不存 `notifications` 表，而在 app 侧按「账号 + `notificationKey`」保存（`DecisionExecutionStore`）；展示和恢复时按记录的 `eventId` 校验，清空与过期时同步清理。它随监听链路一起由 `#79` 引入，不属于仓储接口。
 
 `getByEventId` 的语义边界需要说明：它是按事件反查，不是按通知反查。若调用通用 `save` 覆盖了同键记录，旧 `eventId` 随之失效，用该 `eventId` 查返回 `null`。监听主链路走先查重再保存，同键重投不会覆盖首条，所以首条 `eventId` 仍可查到，后次投递的 `eventId` 没有落库、查不到；界面详情按 `notificationKey` 取记录，同一条记录的裁决与执行结果再用 `eventId` 对应。
@@ -106,7 +106,7 @@ interface RuleSnapshotRepository {
 - 还没有分页。C 已确认首批数据量不大，暂不需要；后续若需要，新增方法而不是改 `observeRecords` 签名
 - 规则列表按启用状态筛选由 C 在界面层完成，DAO 不提供该过滤
 - 快照查询只做规则维度：按 `ruleId` 列历史、按 `(ruleId, version)` 取单条、取最新、取给定时刻之前最近一条。C 确认界面按规则看历史，不做全局时间轴，因此不提供按时间段列快照列表、分页与自定义排序；快照条数少，全量返回
-- 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移与统一入口 `buildIntentDatabase` 已就绪，app 侧接入在 `#42`。**schema 资产、迁移测试与迁移 CI 已随 `#75` 合入 `main`（merge commit `6d59da55`，2026-12-22）**：四个版本的 schema 资产（`android/core/data/schemas/com.oneeone.intent.data.IntentDatabase/{1,2,3,4}.json`）、`IntentDatabaseMigrationTest` 与 CI 的 `data-migration-emulator`（Android 34 模拟器上执行 v1/v2/v3 → v4）均已在 `main`。合入前在 PR `#75` 上的证据是 `verify` 与 `data-migration-emulator` 均 success（迁移 3/3）；合入后的 main 验证结果以 `#78` 冻结清单回填为准。整合 PR `#79` 的旧 head `66ce69b` 只同步了旧 `main`，仍需再同步后才包含这些提交
+- 数据库版本当前为 4，`rules`、`notifications`、`rule_snapshots` 三张表。v3 → v4 的迁移与统一入口 `buildIntentDatabase` 已就绪，app 侧接入在 `#42`。**schema 资产、迁移测试与迁移 CI 已随 `#75` 合入 `main`（merge commit `6d59da55`，2026-12-22）**：四个版本的 schema 资产（`android/core/data/schemas/com.oneeone.intent.data.IntentDatabase/{1,2,3,4}.json`）、`IntentDatabaseMigrationTest` 与 CI 的 `data-migration-emulator`（Android 34 模拟器上执行 v1/v2/v3 → v4）均已在 `main`。合入前在 PR `#75` 上的证据是 `verify` 与 `data-migration-emulator` 均 success（迁移 3/3）；合入后的 main 验证结果以 `#78` 冻结清单回填为准。整合 PR `#79` 已同步 `main 1ad77483`（merge-base 即该提交，分支 clean），因此候选分支包含上述主线基线；它仍未合入，主线生效版本仍是 `#75` 的 merge `6d59da55`，不能把分支包含写成已进主线。
 - `rule_snapshots` 目前只有 `savedAtEpochMillis` 单列索引，`(ruleId, savedAtEpochMillis)` 复合索引尚未添加（`latestSnapshotBefore` 按 `ruleId + savedAt <=` 查，快照很多时会退化为扫该规则的分区）；需要时随下一次数据库版本升级补，不单独改 v4 结构
 
 ## W1-D3 确认结果

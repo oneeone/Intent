@@ -6,7 +6,7 @@
 >
 > B 指出的阻塞是：① `#79` 的 `AppDecisionWiring.kt` 已与最终 `#80` 相同，但只带了 `ConfirmedDraftCommitter` 保存顺序，缺 `#80` 最终的页面保存态（`RuleCreateScreen` 仍点击立即进第三步且未禁用重复提交、`MainViewModel` 缺 `_savingDraft/_draftSaveError` 重入守卫与失败解锁、`MainActivity` 未传状态）；② `DailyDigestBuilder` 的键/事件 ID 只有自然日不含账号，仅靠每账号独立库/偏好隔离，且没有后台定时调度、保存后执行/写结果存在不可补偿窗口、代理提醒仍用通用「请查看原应用通知」而非汇总数字；③ 应用网关固定 `MockCloudGateway`（classify 只有成功），失败/断网/恢复只有静态回退路径，缺脚本化网关测试，验证等级仍是 Mock/FAKE_ONLY；④ `IntentNotificationListenerService` 未过滤 `FLAG_GROUP_SUMMARY`，C 在 `72291fb` 指出的系统汇总落库阻塞仍在，新测试也未覆盖。逐条文件、复现和修复清单见 B 对 `#79` 的评审。
 >
-> B 的接线 PR `#80` 最新 head 仍为 **`9301ded154b54f25bf7fc6157498a79376b43e73`**，已包含 `f00fb4ff` 的完整页面保存态：保存中禁用提交/丢弃、成功清草稿前不提前跳完成页、拒绝/仓储失败保留草稿并显示可重试错误；D 已复核 `9301ded` 通过，CI run `51078535808` 的 `verify`、`data-migration-emulator` success，C 的正式批准在旧 `5abdf154`，仍待 A 最终复核，尚未合入。`#80` 自身仍只接 main 的 Mock `simulateIncoming`；`#79` 虽然已补真实入口接线，但 A/C/D 对正式冻结版的复核、页面修复整合、汇总与端到端设备证据补齐前，不去掉「草稿」。
+> B 的接线 PR `#80` 最新 head 仍为 **`9301ded154b54f25bf7fc6157498a79376b43e73`**，已包含 `f00fb4ff` 的完整页面保存态：保存中禁用提交/丢弃、成功清草稿前不提前跳完成页、拒绝/仓储失败保留草稿并显示可重试错误；C 已正式批准最新 `9301ded`，D 已复核并明确确认 `9301ded` 通过，CI run `51078535808` 的 `verify`、`data-migration-emulator` success，仍待 A 最终复核，尚未合入。`#80` 自身仍只接 main 的 Mock `simulateIncoming`；`#79` 虽然已补真实入口接线，但 A/C/D 对正式冻结版的复核、页面修复整合、汇总与端到端设备证据补齐前，不去掉「草稿」。
 
 ## 1. 范围
 

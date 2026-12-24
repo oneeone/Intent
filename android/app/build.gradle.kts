@@ -38,6 +38,7 @@ dependencies {
     implementation(project(":feature:common"))
     implementation(project(":core:rule"))
     implementation(project(":core:safety"))
+    implementation(project(":core:decision"))
     implementation(project(":core:notification"))
     implementation(project(":core:system"))
     implementation(project(":core:data"))

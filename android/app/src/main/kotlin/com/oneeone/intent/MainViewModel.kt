@@ -74,6 +74,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ruleEngine = RuleEngine()
     private val riskGuard = RiskGuard()
     private val cloudGateway = MockCloudGateway()
+    private val cloudSuggestionRouter = CloudSuggestionRouter(cloudGateway)
 
     private val seedRules = listOf(
         Rule(
@@ -209,6 +210,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 草稿生成的失败：给用户看的文案 + 是否值得重试。null 表示没有失败。 */
     private val _compileFailure = MutableStateFlow<CompileFailure?>(null)
     val compileFailure = _compileFailure.asStateFlow()
+
+    /** 确认草稿保存中：锁住重复提交，页面成功前不提前跳到「已保存」步骤。 */
+    private val _savingDraft = MutableStateFlow(false)
+    val savingDraft = _savingDraft.asStateFlow()
+
+    /** 确认草稿保存失败的原因；失败时草稿仍在，用户可以修改或重试。 */
+    private val _draftSaveError = MutableStateFlow<String?>(null)
+    val draftSaveError = _draftSaveError.asStateFlow()
 
     data class CompileFailure(val message: String, val retryable: Boolean)
 
@@ -473,6 +482,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun proposeRule(text: String) {
+        _draftSaveError.value = null
         if (text.isBlank()) {
             _compileFailure.value = CompileFailure("先描述一下你希望怎么处理通知", retryable = false)
             return
@@ -502,38 +512,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun discardDraft() {
         _draft.value = null
         draftFromAssistant = false
+        pendingTitle = ""
+        pendingDetail = ""
+        _draftSaveError.value = null
     }
 
     fun saveDraft(draft: RuleDraft) {
+        if (_savingDraft.value) return
         val newId = "rule-${System.currentTimeMillis()}"
-        if (draftFromAssistant) {
-            draftFromAssistant = false
-            addCustomEntry(
-                CustomEntry(
-                    id = newId,
-                    title = pendingTitle.ifBlank { draft.name },
-                    detail = pendingDetail,
-                    at = nowText(),
-                ),
+        val customEntry = if (draftFromAssistant) {
+            CustomEntry(
+                id = newId,
+                title = pendingTitle.ifBlank { draft.name },
+                detail = pendingDetail,
+                at = nowText(),
             )
+        } else {
+            null
         }
+        _savingDraft.value = true
+        _draftSaveError.value = null
         viewModelScope.launch {
-            ruleRepository.save(
-                Rule(
-                    id = newId,
-                    name = draft.name,
-                    enabled = true,
-                    packageNames = draft.packageNames,
-                    keywords = draft.keywords,
-                    categories = draft.categories,
-                    action = draft.action,
-                    priority = draft.priority,
-                    version = 1,
-                    timeWindow = draft.timeWindow,
-                    exceptions = draft.exceptions,
-                ),
-            )
-            _draft.value = null
+            try {
+                val committer = ConfirmedDraftCommitter { rule -> ruleRepository.save(rule) }
+                val result = committer.commit(draft, newId, customEntry) { savedCustomEntry ->
+                    // 规则已经落库，才把这次对话产生的设置记入「用户自定义」并结束草稿。
+                    if (savedCustomEntry != null) addCustomEntry(savedCustomEntry)
+                    draftFromAssistant = false
+                    pendingTitle = ""
+                    pendingDetail = ""
+                    _draft.value = null
+                }
+                when (result) {
+                    is ConfirmedDraftSaveResult.Saved -> Unit
+                    is ConfirmedDraftSaveResult.Rejected -> _draftSaveError.value = result.message
+                    is ConfirmedDraftSaveResult.Failed -> _draftSaveError.value = result.message
+                }
+            } finally {
+                _savingDraft.value = false
+            }
         }
     }
 
@@ -681,7 +698,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
             )
-            val decision = riskGuard.apply(envelope, ruleEngine.decide(envelope, rules.value))
+            val decision = cloudSuggestionRouter.decide(
+                envelope = envelope,
+                rules = rules.value,
+                cloudEnabled = _cloudAiEnabled.value,
+            )
             notificationRepository.save(NotificationRecord(envelope, decision))
         }
     }

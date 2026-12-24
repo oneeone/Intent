@@ -82,8 +82,10 @@ private val examples = listOf(
 fun RuleCreateScreen(
     draft: RuleDraft?,
     compiling: Boolean,
+    saving: Boolean = false,
     errorMessage: String? = null,
     errorRetryable: Boolean = false,
+    saveErrorMessage: String? = null,
     prefill: String? = null,
     onPropose: (String) -> Unit,
     onSave: (RuleDraft) -> Unit,
@@ -94,6 +96,7 @@ fun RuleCreateScreen(
     var step by rememberSaveable { mutableIntStateOf(1) }
     var text by rememberSaveable { mutableStateOf("") }
     var savedName by rememberSaveable { mutableStateOf("") }
+    var saveRequested by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(prefill) {
         if (!prefill.isNullOrBlank()) {
@@ -102,8 +105,14 @@ fun RuleCreateScreen(
         }
     }
 
-    LaunchedEffect(draft) {
-        if (draft != null) step = 2
+    LaunchedEffect(draft, saving, saveRequested) {
+        when {
+            draft != null -> step = 2
+            saveRequested && !saving -> {
+                saveRequested = false
+                step = 3
+            }
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -136,12 +145,15 @@ fun RuleCreateScreen(
                 )
                 2 -> StepTwo(
                     draft = draft,
+                    saving = saving,
+                    errorMessage = saveErrorMessage,
                     onSave = { updated ->
                         savedName = updated.name
+                        saveRequested = true
                         onSave(updated)
-                        step = 3
                     },
                     onDiscard = {
+                        saveRequested = false
                         onDiscard()
                         step = 1
                     },
@@ -249,6 +261,8 @@ private fun StepOne(
 @Composable
 private fun StepTwo(
     draft: RuleDraft?,
+    saving: Boolean,
+    errorMessage: String?,
     onSave: (RuleDraft) -> Unit,
     onDiscard: () -> Unit,
 ) {
@@ -498,6 +512,14 @@ private fun StepTwo(
     }
 
     Spacer(Modifier.height(20.dp))
+    if (errorMessage != null) {
+        Text(
+            text = errorMessage,
+            fontSize = 12.sp,
+            color = AlertOrange,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        )
+    }
     Button(
         onClick = {
             onSave(
@@ -515,14 +537,15 @@ private fun StepTwo(
                 ),
             )
         },
+        enabled = !saving,
         modifier = Modifier.fillMaxWidth().height(48.dp),
         colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
         shape = RoundedCornerShape(14.dp),
     ) {
-        Text("确认并保存", fontSize = 15.sp)
+        Text(if (saving) "正在保存…" else "确认并保存", fontSize = 15.sp)
     }
     Spacer(Modifier.height(8.dp))
-    TextButton(onClick = onDiscard, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = onDiscard, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
         Text("重新描述", fontSize = 13.sp, color = TextSecondary)
     }
 

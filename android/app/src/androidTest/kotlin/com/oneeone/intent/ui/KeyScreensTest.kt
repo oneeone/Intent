@@ -1,5 +1,6 @@
 package com.oneeone.intent.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,7 +14,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.CodeRequestState
 import com.oneeone.intent.feature.inbox.InboxDetailScreen
+import com.oneeone.intent.feature.rules.RuleCreateScreen
 import com.oneeone.intent.feature.rules.RulesScreen
+import com.oneeone.intent.model.RuleDraft
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
@@ -242,6 +245,50 @@ class KeyScreensTest {
         // 清除前必须把删什么、留什么摊开说清楚
         rule.onNodeWithText("会删除：").assertIsDisplayed()
         rule.onNodeWithText("· 已建好的规则").assertIsDisplayed()
+    }
+
+    @Test
+    fun ruleSaveWaitsForCommitAndAllowsRetryAfterFailure() {
+        val draft = mutableStateOf<RuleDraft?>(RuleDraft(
+            name = "促销收纳",
+            keywords = setOf("优惠"),
+            action = DecisionAction.ARCHIVE,
+            priority = 50,
+            confidence = ConfidenceLevel.MEDIUM,
+        ))
+        val saving = mutableStateOf(false)
+        val failure = mutableStateOf<String?>(null)
+        rule.setContent {
+            IntentTheme {
+                RuleCreateScreen(
+                    draft = draft.value,
+                    compiling = false,
+                    saving = saving.value,
+                    saveErrorMessage = failure.value,
+                    onPropose = {},
+                    onSave = { saving.value = true },
+                    onDiscard = {},
+                    onBack = {},
+                )
+            }
+        }
+        rule.onNodeWithText("确认并保存").performScrollTo().performClick()
+        rule.onNodeWithText("正在保存…").assertIsNotEnabled()
+        rule.onNodeWithText("重新描述").assertIsNotEnabled()
+        rule.onNodeWithText("规则已保存").assertDoesNotExist()
+        rule.runOnIdle {
+            failure.value = "规则保存失败，草稿已保留，请重试。"
+            saving.value = false
+        }
+        rule.onNodeWithText("规则保存失败，草稿已保留，请重试。").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("规则已保存").assertDoesNotExist()
+        rule.onNodeWithText("确认并保存").performScrollTo().performClick()
+        rule.runOnIdle {
+            failure.value = null
+            draft.value = null
+            saving.value = false
+        }
+        rule.onNodeWithText("规则已保存").performScrollTo().assertIsDisplayed()
     }
 
     @Test

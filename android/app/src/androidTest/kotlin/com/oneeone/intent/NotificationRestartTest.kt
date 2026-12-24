@@ -1,5 +1,6 @@
 package com.oneeone.intent
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.ParcelFileDescriptor
@@ -50,6 +51,7 @@ class NotificationRestartTest {
             priority = 40,
         )
         stores.reset(rules = listOf(archivePromotion))
+        check(prefs.edit().putString("remember_time", "00:00").commit())
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         shell("cmd notification allow_listener ${context.packageName}/com.oneeone.intent.notification.IntentNotificationListenerService")
 
@@ -65,7 +67,21 @@ class NotificationRestartTest {
                 execution(FIRST_OTP)?.status == DecisionExecutionStatus.PUBLISHED
             }
             val firstOtpExecution = checkNotNull(execution(FIRST_OTP))
+            compose.waitUntil(timeoutMillis = 15_000) {
+                execution(DIGEST)?.status == DecisionExecutionStatus.PUBLISHED
+            }
+            val digestKey = checkNotNull(record(DIGEST)).envelope.notificationKey
+            val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+            val alert = manager.activeNotifications.single { it.tag == digestKey }
+            assertEquals(DIGEST, alert.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+            assertEquals("今天收纳 1 条通知，来自 1 个应用。",
+                alert.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            // Leave a Room record without an execution to exercise recovery in the next process.
+            manager.cancel(digestKey, digestKey.hashCode())
+            DecisionExecutionStore(prefs, "guest").write(stores.executions() - digestKey)
+            check(prefs.edit().putBoolean("restart_fixture", true).commit())
             assertTrue(checkpoints.edit().putInt("seed_pid", Process.myPid())
+                .putString("digest_event_id", eventId(DIGEST))
                 .putString("first_event_id", eventId(FIRST_TITLE))
                 .putString("first_otp_event_id", firstOtpExecution.eventId)
                 .putLong("first_otp_execution_time", firstOtpExecution.finishedAtEpochMillis)
@@ -86,6 +102,11 @@ class NotificationRestartTest {
             assertTrue("Android must reconnect the restarted listener", access.currentStatus().ready)
             waitForLabel("降级运行")
             assertArchive(FIRST_TITLE)
+            compose.waitUntil(timeoutMillis = 20_000) {
+                execution(DIGEST)?.status == DecisionExecutionStatus.PUBLISHED
+            }
+            val restoredDigest = checkNotNull(execution(DIGEST))
+            assertEquals(checkpoints.getString("digest_event_id", null), restoredDigest.eventId)
             val originalOtp = checkNotNull(record(FIRST_OTP))
             val originalOtpKey = originalOtp.envelope.notificationKey
             val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
@@ -94,6 +115,7 @@ class NotificationRestartTest {
             post(FIRST_OTP, "otp fixture updated")
             post(SECOND_TITLE, "promotion fixture")
             assertArchive(SECOND_TITLE)
+            assertEquals(restoredDigest, execution(DIGEST))
             assertEquals(originalEventId, eventId(FIRST_TITLE))
             val originalExecution = checkNotNull(execution(FIRST_OTP))
             assertEquals(checkpoints.getString("first_otp_event_id", null), originalExecution.eventId)
@@ -170,6 +192,7 @@ class NotificationRestartTest {
     ).bufferedReader().use { it.readText() }
 
     private companion object {
+        const val DIGEST = "今日收纳摘要"
         const val FIRST_TITLE = "W2D6-promotion-before-restart"
         const val FIRST_OTP = "W2D6-otp-before-restart"
         const val SECOND_TITLE = "W2D6-promotion-after-restart"

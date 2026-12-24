@@ -27,6 +27,7 @@ import com.oneeone.intent.feature.common.PaletteFlags
 import com.oneeone.intent.model.RiskLevel
 import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.RuleDraft
+import com.oneeone.intent.network.CloudGateway
 import com.oneeone.intent.network.CloudResult
 import com.oneeone.intent.network.MockCloudGateway
 import com.oneeone.intent.notification.FakeNotificationScenario
@@ -67,9 +68,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Calendar
 
 /** 一天的毫秒数，保留周期按自然天算。 */
@@ -79,7 +80,10 @@ private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 const val DefaultRetentionDays = 5
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MainViewModel(app: Application) : AndroidViewModel(app) {
+class MainViewModel @JvmOverloads constructor(
+    app: Application,
+    private val cloudGateway: CloudGateway = MockCloudGateway(),
+) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
     private val accessController = NotificationAccessController(app)
@@ -87,6 +91,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val platformCapability = AndroidPlatformCapability(app)
     private val actionExecutor = DecisionActionExecutor(platformCapability)
     private val recordWrites = Mutex()
+    private var digestTimer: Job? = null
     private var accountLoad: Job? = null
     private var ingressJob: Job? = null
     private var ingressProcessor: NotificationIngressProcessor? = null
@@ -94,7 +99,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal val decisionExecutions = _decisionExecutions.asStateFlow()
     private val localDecisionService = LocalDecisionService()
     private val riskGuard = RiskGuard()
-    private val cloudGateway = MockCloudGateway()
     private val cloudSuggestionRouter = CloudSuggestionRouter(cloudGateway)
 
     private val seedRules = listOf(
@@ -500,14 +504,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             platformCapability.setProtectionEnabled(!platformCapability.protectionEnabled.value)
             refreshNotificationHealth()
-            if (platformCapability.protectionEnabled.value) accessController.requestReconnect()
+            if (platformCapability.protectionEnabled.value) {
+                accessController.requestReconnect()
+                refreshDailyDigest()
+            }
         }
     }
 
     fun refreshHealth() {
         viewModelScope.launch {
             refreshNotificationHealth()
-            if (platformCapability.protectionEnabled.value) accessController.requestReconnect()
+            if (platformCapability.protectionEnabled.value) {
+                accessController.requestReconnect()
+                refreshDailyDigest()
+            }
         }
     }
 
@@ -538,7 +548,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            NotificationEventBus.connectionState.collect { refreshNotificationHealth() }
+            NotificationEventBus.connectionState.collect {
+                if (refreshNotificationHealth() && bootstrapped) refreshDailyDigest()
+            }
         }
     }
 
@@ -579,7 +591,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveDraft(draft: RuleDraft) {
-        if (_savingDraft.value) return
+        if (_savingDraft.value || _draft.value == null) return
         val newId = "rule-${System.currentTimeMillis()}"
         val customEntry = if (draftFromAssistant) {
             CustomEntry(
@@ -755,7 +767,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun simulateIncoming(scenario: FakeNotificationScenario = FakeNotificationScenario.OTP) {
-        writeNotificationRecords { stores, _ ->
+        writeNotificationRecords { stores, id ->
             val envelope = FakeNotificationSource.create(
                 scenario = scenario,
                 sequence = System.currentTimeMillis() % 100_000,
@@ -766,6 +778,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 cloudEnabled = _cloudAiEnabled.value,
             )
             stores.notifications.save(NotificationRecord(envelope, decision))
+            maybeCreateDailyDigest(id, stores)
         }
     }
 
@@ -782,7 +795,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val word = customWord?.trim()?.takeIf { it.isNotEmpty() }
         // 自己写了一个词：卡片上就显示这个词，落库仍按收纳算
         val finalAction = if (word != null) DecisionAction.ARCHIVE else action
-        writeNotificationRecords { stores, _ ->
+        writeNotificationRecords { stores, id ->
             val now = System.currentTimeMillis()
             val key = "manual-$now"
             val envelope = NotificationEnvelope(
@@ -806,6 +819,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             val decision = riskGuard.apply(envelope, manual)
             stores.notifications.save(NotificationRecord(envelope, decision))
+            maybeCreateDailyDigest(id, stores)
         }
     }
 
@@ -851,10 +865,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun writeNotificationRecords(write: suspend (AccountRepositories, String) -> Unit) {
+    private fun writeNotificationRecords(write: suspend (AccountRepositories, String) -> Unit): Job {
         val id = identity
         val load = accountLoad
-        viewModelScope.launch {
+        return viewModelScope.launch {
             load?.join()
             recordWrites.withLock {
                 if (load !== accountLoad) return@withLock
@@ -1047,7 +1061,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val stores = repositories.value
                 try {
                     initialiseAccount(id, stores)
-                    maybeCreateDailyDigest(id, stores)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -1058,6 +1071,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 startNotificationIngress(id, repositories.value)
             }
         }
+        refreshDailyDigest()
     }
 
     private suspend fun initialiseAccount(id: String, stores: AccountRepositories) {
@@ -1086,51 +1100,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Persist one stable grouped record after the configured digest time.
-     *
-     * Opening the app or receiving a notification after the configured time creates the digest
-     * once. A future background worker can call this method without changing the record semantics.
-     */
+    /** The OS alarm survives process death. While this process lives, also wake at the selected minute. */
+    internal fun refreshDailyDigest(): Job {
+        digestTimer?.cancel()
+        val time = digestTime()
+        val next = time?.let { nextDigestAt(ZonedDateTime.now(), it).toInstant().toEpochMilli() }
+        DailyDigestReceiver.schedule(getApplication<Application>(), next)
+        if (next != null) {
+            digestTimer = viewModelScope.launch {
+                delay((next - System.currentTimeMillis()).coerceAtLeast(1L))
+                refreshDailyDigest()
+            }
+        }
+        return writeNotificationRecords { stores, id ->
+            maybeCreateDailyDigest(id, stores)
+        }
+    }
+
+    private fun digestTime(): LocalTime? {
+        if (!_dailyDigest.value) return null
+        return runCatching { LocalTime.parse(_rememberTime.value) }.getOrNull()
+    }
+
     private suspend fun maybeCreateDailyDigest(id: String, stores: AccountRepositories) {
-        if (!_dailyDigest.value) return
-        val now = System.currentTimeMillis()
-        val zoneId = ZoneId.systemDefault()
-        val zonedNow = Instant.ofEpochMilli(now).atZone(zoneId)
-        val configured = runCatching {
-            val parts = _rememberTime.value.split(':')
-            require(parts.size == 2)
-            LocalTime.of(parts[0].toInt(), parts[1].toInt())
-        }.getOrNull() ?: return
-        if (zonedNow.toLocalTime().isBefore(configured)) return
+        val time = digestTime() ?: return
+        val now = ZonedDateTime.now()
+        val scheduleKey = storeKey("digest_due_date", id)
+        val scheduled = prefs.getString(scheduleKey, null)?.let { LocalDate.parse(it) }
+        val dates = dueDigestDates(now, time, scheduled)
+        val next = nextDigestAt(now, time).toLocalDate()
+        if (dates.isNotEmpty() && !refreshNotificationHealth()) return
 
-        val digest = DailyDigestBuilder.build(
-            records = stores.notifications.observeRecords().first(),
-            date = zonedNow.toLocalDate(),
-            nowEpochMillis = now,
-            zoneId = zoneId,
-        ) ?: return
-
-        stores.notifications.save(digest)
-        val execution = actionExecutor.execute(digest.envelope.notificationKey, digest.decision)
-        val updated = _decisionExecutions.value + (digest.envelope.notificationKey to execution)
-        if (stores.persistent) DecisionExecutionStore(prefs, id).write(updated)
-        if (id == identity && stores === repositories.value) {
+        val delivery = DailyDigestDelivery(stores.notifications, actionExecutor)
+        for (date in dates) {
+            val result = delivery.deliver(id, date, now, _decisionExecutions.value) {
+                id == identity && stores === repositories.value && time == digestTime() && protectionPreference.enabled
+            } ?: continue
+            val updated = _decisionExecutions.value + result
+            if (stores.persistent) DecisionExecutionStore(prefs, id).write(updated)
+            if (id != identity || stores !== repositories.value) return
             _decisionExecutions.value = updated
+        }
+        if (scheduled != next && id == identity && time == digestTime()) {
+            prefs.edit().putString(scheduleKey, next.toString()).apply()
         }
     }
 
     private fun startNotificationIngress(id: String, stores: AccountRepositories) {
-        val processor = NotificationIngressProcessor(
-            notificationRepository = stores.notifications,
+        val processor = cloudSuggestionRouter.ingress(
+            notifications = stores.notifications,
             rulesProvider = { stores.rules.observeRules().first() },
-            decide = { envelope, rules ->
-                cloudSuggestionRouter.decide(
-                    envelope = envelope,
-                    rules = rules,
-                    cloudEnabled = _cloudAiEnabled.value,
-                )
-            },
+            cloudEnabled = { _cloudAiEnabled.value },
         )
         ingressProcessor = processor
         val executions = DecisionExecutionStore(prefs, id)
@@ -1283,12 +1303,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setDailyDigest(enabled: Boolean) {
         _dailyDigest.value = enabled
-        prefs.edit().putBoolean("daily_digest", enabled).apply()
-        if (enabled) {
-            viewModelScope.launch {
-                recordWrites.withLock { maybeCreateDailyDigest(identity, repositories.value) }
-            }
-        }
+        prefs.edit().putBoolean("daily_digest", enabled).remove(storeKey("digest_due_date")).apply()
+        refreshDailyDigest()
     }
 
     fun logout() {
@@ -1312,11 +1328,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setRememberTime(value: String) {
-        _rememberTime.value = value
-        prefs.edit().putString("remember_time", value).apply()
-        viewModelScope.launch {
-            recordWrites.withLock { maybeCreateDailyDigest(identity, repositories.value) }
-        }
+        val time = runCatching { LocalTime.parse(value) }.getOrNull() ?: return
+        _rememberTime.value = time.toString()
+        prefs.edit().putString("remember_time", time.toString()).remove(storeKey("digest_due_date")).apply()
+        refreshDailyDigest()
     }
 
     fun setPreferenceTone(value: String) {

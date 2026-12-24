@@ -1,8 +1,11 @@
 package com.oneeone.intent
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.service.notification.StatusBarNotification
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -234,6 +237,100 @@ class NotificationClosureTest {
         } finally {
             notifications.cancelAll()
             shell("cmd notification disallow_listener $listener")
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun groupSummaryIsFilteredButItsChildrenAreStored() {
+        withEnabledProtection {
+            fun grouped(id: Int, summary: Boolean): StatusBarNotification {
+                val notification = Notification.Builder(context, "test-group")
+                    .setGroup("fixture")
+                    .setGroupSummary(summary)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .apply { if (!summary) setContentTitle("child-$id") }
+                    .build()
+                return StatusBarNotification(
+                    "com.example.fixture", "com.example.fixture", id, "group-$id",
+                    Process.myUid(), Process.myPid(), 0, notification, Process.myUserHandle(),
+                    System.currentTimeMillis(),
+                )
+            }
+
+            assertTrue(NotificationEventBus.publishPosted(grouped(1, false)))
+            assertFalse(NotificationEventBus.publishPosted(grouped(2, true)))
+            assertTrue(NotificationEventBus.publishPosted(grouped(3, false)))
+            compose.waitUntil(timeoutMillis = 15_000) { completedExecution("child-3") }
+            val rows = storedRecords().filter { it.envelope.packageName == "com.example.fixture" }
+            assertEquals(listOf("child-1", "child-3"), rows.map { it.envelope.title }.sorted())
+            assertTrue(rows.all { stores.executions().forRecord(it) != null })
+
+            // Also exercise the actual listener. Android may auto-group these four shell posts.
+            val prefix = "group-" + UUID.randomUUID().toString().take(8)
+            val titles = (1..4).map { "$prefix-otp-$it" }
+            titles.forEach { post(it, "otp child") }
+            compose.waitUntil(timeoutMillis = 15_000) { titles.all(::completedExecution) }
+            val shellRows = storedRecords().filter { it.envelope.packageName == "com.android.shell" }
+            assertEquals(titles, shellRows.map { it.envelope.title }.sorted())
+        }
+    }
+
+    @Test
+    fun rejectedDraftStaysEditableAndDoubleSubmitCommitsOneRule() {
+        stores.reset()
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            lateinit var model: MainViewModel
+            activity.onActivity {
+                model = (context.applicationContext as IntentApplication).mainViewModel()
+                model.markDraftFromAssistant("促销收纳")
+                model.proposeRule("促销收纳")
+            }
+            compose.waitUntil(timeoutMillis = 10_000) { model.draft.value != null }
+            val draft = requireNotNull(model.draft.value)
+            activity.onActivity { model.saveDraft(draft.copy(requiresConfirmation = false)) }
+            compose.waitUntil(timeoutMillis = 10_000) { model.draftSaveError.value != null }
+            assertEquals(draft, model.draft.value)
+            assertTrue(model.customEntries.value.isEmpty())
+            activity.onActivity {
+                model.saveDraft(draft)
+                model.saveDraft(draft)
+            }
+            compose.waitUntil(timeoutMillis = 15_000) {
+                model.draft.value == null && !model.savingDraft.value &&
+                    model.rules.value.singleOrNull()?.id == model.customEntries.value.singleOrNull()?.id &&
+                    model.customEntries.value.size == 1
+            }
+            assertEquals(null, model.draftSaveError.value)
+            assertEquals(model.customEntries.value.single().id, model.rules.value.single().id)
+        }
+    }
+
+    @Test
+    fun scheduledDigestRunsWithoutAnotherIncomingNotification() {
+        withEnabledProtection {
+            val app = context.applicationContext as IntentApplication
+            instrumentation.runOnMainSync {
+                app.mainViewModel().apply {
+                    setDailyDigest(false)
+                    addManualRecord("private title", "private message")
+                }
+            }
+            compose.waitUntil(timeoutMillis = 15_000) { storedRecords().any { it.envelope.title == "private title" } }
+            assertFalse(storedRecords().any { it.decision.reasonCode == "DAILY_DIGEST" })
+            instrumentation.runOnMainSync {
+                app.mainViewModel().apply {
+                    val time = java.time.LocalTime.now().plusSeconds(5).withNano(0)
+                    setRememberTime(time.toString())
+                    setDailyDigest(true)
+                }
+            }
+            compose.waitUntil(timeoutMillis = 20_000) {
+                storedRecords().any { it.decision.reasonCode == "DAILY_DIGEST" && completedExecution(it.envelope.title) }
+            }
+            val digest = storedRecords().single { it.decision.reasonCode == "DAILY_DIGEST" }
+            assertEquals("今天收纳 1 条通知，来自 1 个应用。", digest.envelope.content)
+            assertEquals(DecisionExecutionStatus.PUBLISHED, storedExecution(digest.envelope.title).second.status)
         }
     }
 

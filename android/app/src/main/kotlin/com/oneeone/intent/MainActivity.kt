@@ -596,7 +596,13 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 )
             }
             composable("profile/settings") {
+                val digestEnabled by mainViewModel.dailyDigest.collectAsStateWithLifecycle()
+                val digestTime by mainViewModel.rememberTime.collectAsStateWithLifecycle()
                 SettingsScreen(
+                    digestEnabled = digestEnabled,
+                    digestTime = digestTime,
+                    onDigestEnabledChange = mainViewModel::setDailyDigest,
+                    onDigestTimeChange = mainViewModel::setRememberTime,
                     nickname = nickname,
                     phone = phone,
                     cacheSizeMb = cacheSizeMb,

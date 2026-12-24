@@ -1,6 +1,8 @@
 package com.oneeone.intent
 
+import com.oneeone.intent.data.InMemoryNotificationRepository
 import com.oneeone.intent.data.InMemoryRuleRepository
+import com.oneeone.intent.decision.CloudClassificationOutcome
 import com.oneeone.intent.model.ConfidenceLevel
 import com.oneeone.intent.model.DecisionAction
 import com.oneeone.intent.model.DecisionSource
@@ -13,6 +15,11 @@ import com.oneeone.intent.network.CloudClassification
 import com.oneeone.intent.network.CloudGateway
 import com.oneeone.intent.network.CloudResult
 import com.oneeone.intent.network.MockCloudGateway
+import com.oneeone.intent.processing.IngressProcessingResult
+import com.oneeone.intent.system.DecisionActionExecutor
+import com.oneeone.intent.system.FakePlatformCapability
+import com.oneeone.intent.system.FakeProxyAlertPublisher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -207,5 +214,101 @@ class AppDecisionWiringTest {
             .decide(envelope, emptyList(), cloudEnabled = true)
         assertEquals(37L, result.latencyMillis)
         assertEquals(DecisionSource.CLOUD_SUGGESTION, result.source)
+    }
+
+    @Test
+    fun failedWriteThenRetryAddsOnlyTheCommittedId() = runBlocking {
+        val rules = InMemoryRuleRepository()
+        val entries = mutableListOf<CustomEntry>()
+        var attempts = 0
+        val committer = ConfirmedDraftCommitter { rule ->
+            if (++attempts == 1) error("write failed")
+            rules.save(rule)
+        }
+        val entry = CustomEntry("retry", "fixture", "details", "now")
+        suspend fun save() = committer.commit(draft(), entry.id, entry) { entries.add(requireNotNull(it)) }
+        assertTrue(save() is ConfirmedDraftSaveResult.Failed)
+        assertTrue(entries.isEmpty())
+        assertTrue(save() is ConfirmedDraftSaveResult.Saved)
+        assertEquals(rules.observeRules().first().single().id, entries.single().id)
+    }
+
+    @Test
+    fun ingressDeduplicatesBeforeGatewayAndExecutionAcrossRecovery() = runBlocking {
+        val repository = InMemoryNotificationRepository()
+        var enabled = false
+        var calls = 0
+        var offline = true
+        val gateway = object : CloudGateway by MockCloudGateway() {
+            override suspend fun classify(envelope: NotificationEnvelope): CloudResult<CloudClassification> {
+                calls++
+                if (offline) throw java.io.IOException("offline")
+                return MockCloudGateway().classify(envelope)
+            }
+        }
+        val router = CloudSuggestionRouter(gateway)
+        fun ingress() = router.ingress(repository, { emptyList() }, { enabled })
+        val processor = ingress()
+        processor.process(envelope.copy(notificationKey = "disabled", eventId = "disabled"))
+        assertEquals(0, calls)
+
+        enabled = true
+        val publisher = FakeProxyAlertPublisher()
+        val platform = FakePlatformCapability(proxyAlertPublisher = publisher)
+        platform.setProtectionEnabled(true)
+        val executor = DecisionActionExecutor(platform)
+        suspend fun process(input: NotificationEnvelope, restart: Boolean = false) {
+            val result = (if (restart) ingress() else processor).process(input)
+            if (result is IngressProcessingResult.Processed) {
+                executor.execute(input.notificationKey, result.record.decision)
+            }
+        }
+        process(envelope)
+        assertEquals(DecisionAction.PROTECT, repository.getByEventId(envelope.eventId)?.decision?.action)
+        offline = false
+        process(envelope.copy(eventId = "repeat"))
+        process(envelope.copy(eventId = "restart"), restart = true)
+        assertEquals(1, calls)
+        assertEquals(envelope.notificationKey, publisher.published.single().notificationTag)
+        process(envelope.copy(notificationKey = "fresh", eventId = "fresh"))
+        assertEquals(2, calls)
+        assertEquals(DecisionAction.ARCHIVE, repository.getByEventId("fresh")?.decision?.action)
+        assertEquals(3, repository.observeRecords().first().size)
+        assertEquals(1, publisher.published.size)
+    }
+
+    @Test
+    fun scriptedFailuresRetainTheirCodesAndFallBackToLocalRules() = runBlocking {
+        val local = Rule(id = "promo", name = "local", keywords = setOf("优惠"), action = DecisionAction.DEFER)
+        val failures = listOf("RATE_LIMITED", "SERVICE_UNAVAILABLE", "MODEL_TIMEOUT", "MODEL_OUTPUT_INVALID", "NETWORK_UNREACHABLE")
+        for (code in failures) {
+            val gateway = object : CloudGateway by MockCloudGateway() {
+                override suspend fun classify(envelope: NotificationEnvelope) = CloudResult.Failure(code, true)
+            }
+            val router = CloudSuggestionRouter(gateway)
+            assertEquals(CloudClassificationOutcome.Failed(code), router.classify(envelope))
+            val repository = InMemoryNotificationRepository()
+            router.ingress(repository, { listOf(local) }, { true }).process(envelope)
+            val saved = repository.observeRecords().first().single()
+            assertEquals(DecisionSource.LOCAL_RULE, saved.decision.source)
+            assertEquals(local.id, saved.decision.matchedRuleId)
+        }
+    }
+
+    @Test
+    fun cancelledClassificationReleasesTheIngressKey() = runBlocking {
+        var cancelled = true
+        val gateway = object : CloudGateway by MockCloudGateway() {
+            override suspend fun classify(envelope: NotificationEnvelope): CloudResult<CloudClassification> {
+                if (cancelled) throw CancellationException()
+                return MockCloudGateway().classify(envelope)
+            }
+        }
+        val records = InMemoryNotificationRepository()
+        val processor = CloudSuggestionRouter(gateway).ingress(records, { emptyList() }, { true })
+        assertTrue(runCatching { processor.process(envelope) }.exceptionOrNull() is CancellationException)
+        assertTrue(records.observeRecords().first().isEmpty())
+        cancelled = false
+        assertTrue(processor.process(envelope) is IngressProcessingResult.Processed)
     }
 }

@@ -32,6 +32,7 @@ run_phase() {
 
 adb install -r "$app_apk"
 adb install -r "$test_apk"
+run_suite com.oneeone.intent.ui.KeyScreensTest#ruleSaveWaitsForCommitAndAllowsRetryAfterFailure draft-save
 run_suite com.oneeone.intent.NotificationClosureTest closure
 run_suite com.oneeone.intent.NotificationBatchTest batch
 run_phase storeEnabledProtectionAndProcessedNotification

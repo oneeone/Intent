@@ -169,6 +169,7 @@ class AndroidProxyAlertPublisher(context: Context) : ProxyAlertPublisher {
                 .setContentText(request.content)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(request.content))
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .setTimeoutAfter(PROXY_ALERT_LIFETIME_MS)
                 .build()

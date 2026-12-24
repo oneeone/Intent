@@ -1,5 +1,6 @@
 package com.oneeone.intent.notification
 
+import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.oneeone.intent.model.NotificationEnvelope
@@ -11,7 +12,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 
 class IntentNotificationListenerService : NotificationListenerService() {
-    private val mapper = NotificationMapper()
     private val access by lazy { NotificationAccessController(this) }
     private val protection by lazy { NotificationProtectionPreference(this) }
 
@@ -25,7 +25,7 @@ class IntentNotificationListenerService : NotificationListenerService() {
             !protection.accepts(sbn.postTime) ||
             !NotificationEventBus.connectionState.value
         ) return
-        NotificationEventBus.publish(mapper.map(sbn))
+        NotificationEventBus.publishPosted(sbn)
     }
 
     override fun onListenerConnected() {
@@ -58,6 +58,14 @@ object NotificationEventBus {
 
     @Deprecated("Use connectionState so callers can read the current value")
     val connectionEvents: StateFlow<Boolean> = connectionState
+
+    private val mapper = NotificationMapper()
+
+    fun publishPosted(sbn: StatusBarNotification): Boolean {
+        // Only the children carry user notifications. A blank child still needs safety protection.
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        return publish(mapper.map(sbn))
+    }
 
     fun publish(envelope: NotificationEnvelope): Boolean = eventChannel.trySend(envelope).isSuccess
 

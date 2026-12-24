@@ -86,6 +86,9 @@ interface NotificationDao {
 
     @Query("DELETE FROM notifications WHERE notificationKey = :key")
     suspend fun deleteByKey(key: String)
+
+    @Query("DELETE FROM notifications WHERE postedAtEpochMillis < :cutoff")
+    suspend fun deletePostedBefore(cutoff: Long)
 }
 
 /**
@@ -104,6 +107,8 @@ class RoomNotificationRepository(private val dao: NotificationDao) : Notificatio
     override suspend fun save(record: NotificationRecord) = dao.upsert(record.toEntity())
 
     override suspend fun clear() = dao.clear()
+
+    override suspend fun deletePostedBefore(cutoff: Long) = dao.deletePostedBefore(cutoff)
 }
 
 internal fun NotificationRecord.toEntity() = NotificationEntity(

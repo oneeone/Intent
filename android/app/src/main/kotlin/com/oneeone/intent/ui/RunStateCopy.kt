@@ -2,9 +2,7 @@ package com.oneeone.intent.ui
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.HealthState
 
@@ -20,28 +18,17 @@ fun resolveRunState(health: HealthState, accessGranted: Boolean): AppRunState = 
     else -> health.appState
 }
 
-/**
- * 通知访问权限的真实状态。
- *
- * 本包还没声明监听服务时（A 的监听链路尚未接入），连「可申请的入口」都不存在，
- * 这时不拿权限卡住界面，直接认定可用；服务一旦进 manifest，这里就按真实授权判断。
- */
-fun hasNotificationAccess(context: Context): Boolean {
-    val hasListenerService = runCatching {
-        context.packageManager
-            .queryIntentServices(
-                Intent("android.service.notification.NotificationListenerService"),
-                PackageManager.GET_META_DATA,
-            )
-            .any { it.serviceInfo.packageName == context.packageName }
-    }.getOrDefault(false)
-    if (!hasListenerService) return true
-    return NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-}
-
 /** 跳到系统的「通知使用权」页面，用户在那里勾选 Intent。 */
 fun openNotificationAccessSettings(context: Context) {
     val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+/** Opens the system controls for Intent's notification permission and reminder channel. */
+fun openNotificationPostingSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
 }

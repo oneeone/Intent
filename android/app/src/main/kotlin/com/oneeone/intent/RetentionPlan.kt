@@ -10,7 +10,7 @@ import com.oneeone.intent.data.NotificationRecord
  * 今日完成列表又找不到对应通知，数字和列表对不上；重启或切换身份后还会把这个孤儿状态装回来。
  *
  * 所以这里只按保留下来的通知 key 求交集，完成时间不单独作为保留依据——完成状态没有宿主就
- * 没有意义。清理（[pruneExpiredRecords]）和装载（[loadIdentity]）共用这一份判定，避免两处口径走偏。
+ * 没有意义。调整保留周期和载入账号数据时都使用这份判定。
  */
 internal data class RetentionPlan(
     val keptRecords: List<NotificationRecord>,

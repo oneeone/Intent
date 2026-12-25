@@ -1249,7 +1249,7 @@ internal suspend fun resolveRuleNameAtDecision(
  */
 internal fun compileFailureMessage(code: String): String = when (code) {
     "UNAUTHORIZED", "AUTH_REQUIRED", "TOKEN_EXPIRED" -> "登录状态失效了，重新登录后再试"
-    "TIMEOUT", "MODEL_TIMEOUT", "NETWORK_ERROR", "UNAVAILABLE", "SERVICE_UNAVAILABLE" -> "连不上云端，检查网络后重试"
+    "TIMEOUT", "MODEL_TIMEOUT", "NETWORK_ERROR", "NETWORK_UNREACHABLE", "UNAVAILABLE", "SERVICE_UNAVAILABLE" -> "连不上云端，检查网络后重试"
     "RATE_LIMITED" -> "请求太频繁，等一会儿再试"
     "BAD_REQUEST", "VALIDATION_ERROR", "INVALID_TEXT", "SCHEMA_INVALID" -> "这句话没读懂，换个说法试试"
     "SCHEMA_UNSUPPORTED" -> "和服务端的版本对不上，更新应用后再试"

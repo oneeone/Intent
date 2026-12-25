@@ -51,6 +51,13 @@ class CompileFailureMessageTest {
     }
 
     @Test
+    fun `客户端无网络响应兜底不把技术码展示给用户`() {
+        val text = compileFailureMessage("NETWORK_UNREACHABLE")
+        assertEquals("连不上云端，检查网络后重试", text)
+        assertFalse(text.contains("NETWORK_UNREACHABLE"))
+    }
+
+    @Test
     fun `未知码原样带出便于排查`() {
         assertEquals("草稿生成失败：UNKNOWN_CODE_42", compileFailureMessage("UNKNOWN_CODE_42"))
     }

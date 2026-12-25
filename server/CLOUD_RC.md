@@ -1,6 +1,14 @@
 # D-W3-03 云端发布候选与演示记录
 
-2026-12-22，服务端代码 9d9d130，基于 #81 bad5ece、#76 3639b99，包含 #36 e5f235e 的可选条件修复。可供本机演示，团队整合版本待验。模型固定为 mock / intent-mock-1 / prompt-v1 / Schema 1.0。无外部推理调用。
+## 12 月 25 日候选基线（D-W3-03 / DEL-D04）
+
+服务端 [#82](https://github.com/oneeone/Intent/pull/82) 的代码版本为 `95526fb`，依赖 #81 和 #76。演示固定使用 `mock / intent-mock-1 / prompt-v1 / Schema 1.0`，无外部推理调用。本机服务可单独演示。整合版仍在复审，尚未正式冻结或通过端云整体验收。
+
+- 12 月 25 日本机复验服务端 `95526fb`，Maven 离线 local-demo verify 95/95，无跳过。按下文运行两种模式，503 降级、恢复后 429 与 Retry-After、独立分类、验证码及脱敏卡号保护、日志和停服探测均通过。
+- [main ed980e8](https://github.com/oneeone/Intent/commit/ed980e8e20f5bcb4715da8b8f30d7a1064f9c9db) 已合入 #80。[#79 候选 6da6dff](https://github.com/oneeone/Intent/commit/6da6dff8aec4f6319cf6d23caf46f8abaa99edea) 已包含该基线，尚未合入 main。#84 的无网络响应文案修复尚未包含在该 APK 中。
+- [Android CI 51612614627](https://github.com/oneeone/Intent/actions/runs/51612614627) 在 Android 14 AOSP（API 34，x86_64）上通过通知回归 14 项（草稿 1、闭环 9、批量 1、重启 3），其中批量用例投递 20 条。Room v1/v2/v3 到 v4 迁移 3 项通过。结果仅对应上述候选，APK SHA-256 为 `69b4abeed7cc002aec9c44d5310358bec77e1f69467049ac7676fc8136f06911`。
+- [B 的复审](https://github.com/oneeone/Intent/pull/79#pullrequestreview-6498542953) 指出每日摘要失败或执行结果缺失时，跨日补偿仍有缺口。待 A 修复并复验，C 补权限拒绝与整合录屏，B、D 对照最终提交复核。
+- Android 使用 `MockCloudGateway`。脚本化网关、本机回环 HTTP 与临时 JVM 适配器均按 Mock / FAKE_ONLY 记录。正式 Android HTTP 接入、端侧 Retry-After、手机断网恢复、真实模型及整合录屏仍待验证。厂商 ROM、真机声振、锁屏和长期保活均为 DEVICE_REQUIRED。
 
 ## 复现与回退
 
@@ -13,9 +21,11 @@
 Get-FileHash .\target\intent-local-demo.jar
 ```
 
-本轮构建产物 SHA-256 为 `975D61A922716A216DC5AE783629E33D898114EBE7D1A279A5BE11FB4C53058C`。仅用于核对这份文件，重新构建的时间戳可能不同。启动失败先核对 JDK 和 profile，检查 target 下本轮日志。演示故障时停止本轮进程，重启同版本，重新注册合成账号。内存库不会保留前一轮数据。无法恢复时展示离线用例并标明验证范围。
+启动失败先核对 JDK 和 profile，检查 target 下本轮日志。演示故障时停止本轮进程，重启同版本，重新注册合成账号。内存库不会保留前一轮数据。无法恢复时展示离线用例并标明验证范围。
 
-## 验证结果
+## 12 月 22 日历史验证
+
+服务端代码 `9d9d130`，基于 #81 `bad5ece`、#76 `3639b99`，包含 #36 `e5f235e` 的可选条件修复。当日 Jar SHA-256 为 `975D61A922716A216DC5AE783629E33D898114EBE7D1A279A5BE11FB4C53058C`，仅供核对当日文件。以下记录中的分支状态均以当日为准。
 
 | 证据 | 实测结果 | 边界 |
 | --- | --- | --- |
@@ -27,7 +37,7 @@ Get-FileHash .\target\intent-local-demo.jar
 
 发现并修正了两个风险。非法输出在服务层拒绝前可能进入缓存，现已在写入前校验。模型异常文本可能包含原始输入，首次注入时六组中四组回显测试标记，修正后只使用稳定错误文案。限流的 Retry-After 和请求 ID 仍可用于排查。
 
-## 端云对照与联调
+### 端云对照与当日联调安排
 
 | 信号 | 服务端 | 端侧复核要点 |
 | --- | --- | --- |
@@ -47,7 +57,7 @@ B 的 #80 5abdf154 仅接通 simulateIncoming 与 MockCloudGateway。C 的 #73 4
 
 尚缺系统监听整合录像、实际设备断网恢复和真实模型证据。不得据此宣称真机适配或正式上线。
 
-## 12 月 23 日复验（D-W2-02/03、D-W3-02/03）
+## 12 月 23 日历史复验（服务端 95526fb，D-W2-02/03、D-W3-02/03）
 
 模型、提示词和 Schema 保持上述版本。新增两个独立回归用例，未计入 24 条固定评测集。修复前两项均失败。
 
@@ -65,4 +75,4 @@ B 的 #80 5abdf154 仅接通 simulateIncoming 与 MockCloudGateway。C 的 #73 4
 3. 两个桶各设容量 2，每秒补 0.01。第三次编译收到 429 和正数 Retry-After，客户端映射到等待提示。分类限流且无本地规则时默认保护。
 4. 关闭 Mock 并重建临时账号，503 可重试。停止该进程后再请求，没有 HTTP 响应。两种失败下本地规则均有效，无匹配时保护。恢复新进程后再次编译成功。
 
-验证等级为本机 HTTP + JVM、H2、Mock / FAKE_ONLY。此处使用临时测试适配器，客户端正式网络实现、Room 与页面联动、#79 监听、设备断网恢复和整合录屏仍需 A/B/C/D 一起验收。#79 66ce69b 对 main 1ad77483 的冲突涉及 android-ci.yml、AccountStores.kt、MainActivity.kt、MainViewModel.kt。请保留同键去重、规则快照事务、确认后保存和本地保护。
+验证等级为本机 HTTP + JVM、H2、Mock / FAKE_ONLY。此处使用临时测试适配器，未覆盖客户端正式网络实现、Room 与页面联动、#79 监听、设备断网恢复或整合录屏。当天 #79 `66ce69b` 对 main `1ad77483` 的冲突涉及 android-ci.yml、AccountStores.kt、MainActivity.kt、MainViewModel.kt。此冲突已在后续整合中处理，最新状态见文首。

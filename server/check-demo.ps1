@@ -55,7 +55,9 @@ try {
             $p = $item.modelProfile
             if ("$($p.provider)/$($p.modelId)/$($p.promptVersion)/$($p.schemaVersion)" -cne 'mock/intent-mock-1/prompt-v1/1.0') { throw 'Unexpected model profile' }
         }
-        Write-Output 'PASS UP, version, confirmation, 429 Retry-After, isolated classification, OTP protection'
+        $card = Invoke-IntentCheck 'notifications/classify' @{eventId='synthetic-02';packageName='example.demo';title='限时优惠';content='尾号 [BANK_CARD] 请核对'} 200 OK
+        if ($card.reasonCode -ne 'FINANCE_PROTECTED' -or $card.suggestedAction -ne 'PROTECT') { throw 'Card not protected' }
+        Write-Output 'PASS UP, version, confirmation, 429 Retry-After, isolated classification, OTP and card protection'
     }
     $lines = Get-Content $log -Raw
     if ($lines.Contains('synthetic-marker') -or $lines.Contains($auth.token) -or !$lines.Contains('operation=classify status=')) { throw 'Log check failed' }
@@ -63,4 +65,13 @@ try {
 } finally {
     if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
     $process.Dispose()
+}
+
+# Only probe the loopback listener we just stopped. Never change host networking.
+try {
+    $null = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 3 "$base/health"
+    throw 'The demo listener is still reachable'
+} catch [System.Net.Http.HttpRequestException] {
+    if ($_.Exception.GetBaseException() -isnot [System.Net.Sockets.SocketException]) { throw }
+    Write-Output 'PASS local transport unavailable after shutdown (no HTTP error code)'
 }

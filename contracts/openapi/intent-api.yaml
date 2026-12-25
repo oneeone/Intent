@@ -71,6 +71,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/ModelOutputInvalid"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "504":
+          $ref: "#/components/responses/ModelTimeout"
   /api/v1/notifications/classify:
     post:
       operationId: classifyNotification
@@ -95,6 +103,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/ModelOutputInvalid"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "504":
+          $ref: "#/components/responses/ModelTimeout"
   /api/v1/auth/register:
     post:
       operationId: register
@@ -165,11 +181,65 @@ components:
       name: X-Request-Id
       in: header
       required: false
-      description: 客户端生成的请求标识；服务端全链路回传，禁止包含个人信息。
+      description: 使用 1 至 64 位英文字母、数字、点、下划线或连字符。缺失或不合规时服务端生成 UUID。禁止包含个人信息。
       schema:
         type: string
         maxLength: 64
   responses:
+    RateLimited:
+      description: RATE_LIMITED，按 Retry-After 等待，分类请求回退本地。
+      headers:
+        Retry-After:
+          description: 再次尝试前至少等待的秒数
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: RATE_LIMITED
+            message: 请求过于频繁，请按 Retry-After 重试
+            requestId: demo-429
+            retryable: true
+            schemaVersion: "1.0"
+    ModelOutputInvalid:
+      description: MODEL_OUTPUT_INVALID，丢弃非法结果。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: MODEL_OUTPUT_INVALID
+            message: 模型输出不符合约束
+            requestId: demo-502
+            retryable: true
+            schemaVersion: "1.0"
+    ServiceUnavailable:
+      description: SERVICE_UNAVAILABLE，模型不可用或已熔断。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: SERVICE_UNAVAILABLE
+            message: 依赖服务不可用
+            requestId: demo-503
+            retryable: true
+            schemaVersion: "1.0"
+    ModelTimeout:
+      description: MODEL_TIMEOUT，编译保留输入，分类回退本地。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: MODEL_TIMEOUT
+            message: 模型未在预算时间内返回
+            requestId: demo-504
+            retryable: true
+            schemaVersion: "1.0"
     BadRequest:
       description: 请求无效
       content:

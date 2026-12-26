@@ -1,0 +1,21 @@
+# 本地开发专用配置：仅当显式启用 SPRING_PROFILES_ACTIVE=dev 时生效。
+# 这里的 JWT 密钥与演示账号是公开的，只允许用于本地联调，禁止带入生产。
+#
+#   Windows: $env:SPRING_PROFILES_ACTIVE="dev"; .\mvnw.cmd spring-boot:run
+#   macOS/Linux: SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+app:
+  jwt:
+    # 仅开发环境使用的固定密钥；长度满足 HS256 的 256 位要求。
+    secret: ${JWT_SECRET:dev-only-intent-jwt-secret-do-not-use-in-production-0123456789}
+    expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  bootstrap:
+    admin:
+      username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}
+    demo:
+      username: ${BOOTSTRAP_DEMO_USERNAME:user}
+      password: ${BOOTSTRAP_DEMO_PASSWORD:user123}
+
+intent:
+  # 本地默认使用确定性 Mock，便于没有模型密钥时联调。
+  mock-mode: ${INTENT_MOCK_MODE:true}

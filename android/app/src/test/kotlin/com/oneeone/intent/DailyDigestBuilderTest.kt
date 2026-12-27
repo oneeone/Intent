@@ -118,6 +118,49 @@ class DailyDigestBuilderTest {
     }
 
     @Test
+    fun missedScheduleCatchesEveryElapsedDateUntilTheNextOccurrence() {
+        val time = LocalTime.of(9, 0)
+        val nextDayEarly = date.plusDays(1).atTime(8, 50).atZone(now.zone)
+        val nextDayLate = date.plusDays(1).atTime(9, 1).atZone(now.zone)
+        val twoDaysLate = date.plusDays(2).atTime(9, 1).atZone(now.zone)
+
+        // A stored occurrence is not discarded just because an alarm was missed for more than a day.
+        assertEquals(listOf(date), dueDigestDates(nextDayEarly, time, date))
+        assertEquals(listOf(date, date.plusDays(1)), dueDigestDates(nextDayLate, time, date))
+        assertEquals(
+            listOf(date, date.plusDays(1), date.plusDays(2)),
+            dueDigestDates(twoDaysLate, time, date),
+        )
+        assertTrue(dueDigestDates(nextDayEarly, time, date.plusDays(2)).isEmpty())
+    }
+
+    @Test
+    fun pendingDatesRemainDueBeforeAndAfterTheNextDaysScheduledTime() {
+        val time = LocalTime.of(9, 0)
+        val nextDayEarly = date.plusDays(1).atTime(8, 50).atZone(now.zone)
+        val nextDayLate = date.plusDays(1).atTime(9, 1).atZone(now.zone)
+        val pending = setOf(date)
+
+        // Advancing the next occurrence to D+1 must not make failed D disappear before 09:00,
+        // and after 09:00 D remains due alongside D+1.
+        assertEquals(
+            listOf(date),
+            pendingDigestDates(pending, dueDigestDates(nextDayEarly, time, date.plusDays(1))),
+        )
+        assertEquals(
+            listOf(date, date.plusDays(1)),
+            pendingDigestDates(pending, dueDigestDates(nextDayLate, time, date.plusDays(1))),
+        )
+        assertEquals(listOf(date, date.plusDays(1)), pendingDigestDates(emptySet(), listOf(date.plusDays(1), date)))
+        // No archived items yet today is not final: today stays eligible even though the next
+        // occurrence marker has already advanced to tomorrow.
+        assertEquals(listOf(date), dueDigestDates(now, time, date.plusDays(1)))
+        assertEquals(emptySet<LocalDate>(), decodePendingDigestDates(null))
+        assertEquals(setOf(date), decodePendingDigestDates(encodePendingDigestDates(listOf(date, date))))
+        assertEquals("$date,${date.plusDays(1)}", encodePendingDigestDates(listOf(date.plusDays(1), date, date)))
+    }
+
+    @Test
     fun missingOrSkippedResultRecoversWithoutRecountingOrRepublishing() = runBlocking {
         val saved = build("guest")
         val late = record("android|late", DecisionAction.ARCHIVE, dayStart + 6000, "chat")
@@ -126,19 +169,27 @@ class DailyDigestBuilderTest {
         val platform = FakePlatformCapability(proxyAlertPublisher = publisher)
         val executor = DecisionActionExecutor(platform)
         fun delivery() = DailyDigestDelivery(records, executor)
-        val paused = requireNotNull(delivery().deliver("guest", date, now, emptyMap()) { true })
-        assertEquals(DecisionExecutionStatus.SKIPPED, paused.second.status)
+        val paused = delivery().deliver("guest", date, now, emptyMap()) { true } as DigestDeliveryOutcome.Executed
+        assertEquals(DigestDeliveryOutcome.Executed::class, paused::class)
+        assertEquals(DecisionExecutionStatus.SKIPPED, paused.execution.status)
+        assertFalse(paused.complete)
         assertTrue(publisher.published.isEmpty())
 
         platform.setProtectionEnabled(true)
-        val published = requireNotNull(delivery().deliver("guest", date, now, mapOf(paused)) { true })
-        assertEquals(DecisionExecutionStatus.PUBLISHED, published.second.status)
-        assertEquals(saved.envelope.eventId, published.second.eventId)
+        val published = delivery().deliver(
+            "guest", date, now, mapOf(paused.storedKey to paused.execution),
+        ) { true } as DigestDeliveryOutcome.Executed
+        assertEquals(DecisionExecutionStatus.PUBLISHED, published.execution.status)
+        assertTrue(published.complete)
+        assertEquals(saved.envelope.eventId, published.execution.eventId)
         val alert = publisher.published.single()
         assertEquals(saved.envelope.notificationKey, alert.notificationTag)
         assertEquals("今日收纳摘要", alert.title)
         assertEquals("今天收纳 1 条通知，来自 1 个应用。", alert.content)
-        assertNull(delivery().deliver("guest", date, now, mapOf(published)) { true })
+        assertEquals(
+            DigestDeliveryOutcome.AlreadyComplete,
+            delivery().deliver("guest", date, now, mapOf(published.storedKey to published.execution)) { true },
+        )
         assertEquals(1, publisher.published.size)
         assertEquals(1, records.observeRecords().first().count { it.decision.reasonCode == "DAILY_DIGEST" })
     }
@@ -151,15 +202,121 @@ class DailyDigestBuilderTest {
         val platform = FakePlatformCapability(ready.copy(notificationPostingGranted = false), publisher)
         val delivery = DailyDigestDelivery(records, DecisionActionExecutor(platform))
         var activeChecks = 0
-        assertNull(delivery.deliver("guest", date, now, emptyMap()) { ++activeChecks == 1 })
+        assertEquals(
+            DigestDeliveryOutcome.Deferred,
+            delivery.deliver("guest", date, now, emptyMap()) { ++activeChecks == 1 },
+        )
         assertTrue(publisher.published.isEmpty())
-        val failed = requireNotNull(delivery.deliver("guest", date, now, emptyMap()) { true })
-        assertEquals(DecisionExecutionStatus.FAILED, failed.second.status)
+        val failed = delivery.deliver("guest", date, now, emptyMap()) { true } as DigestDeliveryOutcome.Executed
+        assertEquals(DecisionExecutionStatus.FAILED, failed.execution.status)
+        assertFalse(failed.complete)
         platform.updateSnapshot(ready)
-        val recovered = requireNotNull(delivery.deliver("guest", date, now, mapOf(failed)) { true })
-        assertEquals(DecisionExecutionStatus.PUBLISHED, recovered.second.status)
+        val recovered = delivery.deliver(
+            "guest", date, now, mapOf(failed.storedKey to failed.execution),
+        ) { true } as DigestDeliveryOutcome.Executed
+        assertEquals(DecisionExecutionStatus.PUBLISHED, recovered.execution.status)
+        assertTrue(recovered.complete)
         assertEquals(1, publisher.published.size)
         assertEquals(2, records.observeRecords().first().size)
+    }
+
+    @Test
+    fun emptyArchivePublishesNothingButAnUnreadablePersistedDigestIsRetried() = runBlocking {
+        val empty = InMemoryNotificationRepository(emptyList())
+        val publisher = FakeProxyAlertPublisher()
+        val platform = FakePlatformCapability(proxyAlertPublisher = publisher)
+        platform.setProtectionEnabled(true)
+        val executor = DecisionActionExecutor(platform)
+        assertEquals(
+            DigestDeliveryOutcome.NoData,
+            DailyDigestDelivery(empty, executor).deliver("guest", date, now, emptyMap()) { true },
+        )
+        assertTrue(empty.observeRecords().first().isEmpty())
+        assertTrue(publisher.published.isEmpty())
+
+        // Archived items can still arrive after the chosen time. The same date must remain
+        // eligible for today's digest instead of being considered finished after NoData.
+        val later = InMemoryNotificationRepository(listOf(item))
+        val published = DailyDigestDelivery(later, executor).deliver("guest", date, now, emptyMap()) { true }
+        published as DigestDeliveryOutcome.Executed
+        assertTrue(published.complete)
+        assertEquals(1, publisher.published.size)
+
+        val broken = build("guest").let { original ->
+            original.copy(envelope = original.envelope.copy(content = "摘要格式损坏"))
+        }
+        val records = InMemoryNotificationRepository(listOf(item, broken))
+        assertEquals(
+            DigestDeliveryOutcome.UnreadableRecord,
+            DailyDigestDelivery(records, executor).deliver("guest", date, now, emptyMap()) { true },
+        )
+    }
+
+    @Test
+    fun digestSavedJustBeforeInterruptionIsRecoveredWithoutASecondRecordOrPost() = runBlocking {
+        val records = InMemoryNotificationRepository(listOf(item))
+        val publisher = FakeProxyAlertPublisher()
+        val platform = FakePlatformCapability(proxyAlertPublisher = publisher)
+        val executor = DecisionActionExecutor(platform)
+        var activeChecks = 0
+        val interrupted = DailyDigestDelivery(records, executor).deliver("guest", date, now, emptyMap()) {
+            ++activeChecks < 2
+        }
+        assertEquals(DigestDeliveryOutcome.Deferred, interrupted)
+        val saved = records.observeRecords().first().single { it.decision.reasonCode == "DAILY_DIGEST" }
+        assertTrue(publisher.published.isEmpty())
+
+        platform.setProtectionEnabled(true)
+        val recovered = DailyDigestDelivery(records, executor)
+            .deliver("guest", date, now.plusDays(1).withHour(8).withMinute(50), emptyMap()) { true }
+        recovered as DigestDeliveryOutcome.Executed
+        assertTrue(recovered.complete)
+        assertEquals(saved.envelope.eventId, recovered.execution.eventId)
+        assertEquals(1, publisher.published.size)
+        assertEquals(1, records.observeRecords().first().count { it.decision.reasonCode == "DAILY_DIGEST" })
+    }
+
+    @Test
+    fun failedDateRecoversOnFollowingDayBeforeAndAfterTheNewDigestTime() = runBlocking {
+        val time = LocalTime.of(9, 0)
+        val nextDay = date.plusDays(1)
+        val nextDayItem = record("android|next-day", DecisionAction.ARCHIVE, dayStart + 86_400_000, "chat")
+        val records = InMemoryNotificationRepository(listOf(item, nextDayItem))
+        val publisher = FakeProxyAlertPublisher()
+        val ready = FakePlatformCapability.defaultFakeSnapshot().copy(protectionEnabled = true)
+        val platform = FakePlatformCapability(ready.copy(notificationPostingGranted = false), publisher)
+        val executor = DecisionActionExecutor(platform)
+        val delivery = DailyDigestDelivery(records, executor)
+
+        val first = delivery.deliver("guest", date, now, emptyMap()) { true } as DigestDeliveryOutcome.Executed
+        assertEquals(DecisionExecutionStatus.FAILED, first.execution.status)
+        var pending = setOf(date)
+        platform.updateSnapshot(ready)
+
+        val early = nextDay.atTime(8, 50).atZone(now.zone)
+        val earlyDue = pendingDigestDates(pending, dueDigestDates(early, time, nextDay))
+        assertEquals(listOf(date), earlyDue)
+        val recovered = delivery.deliver("guest", date, early, mapOf(first.storedKey to first.execution)) { true }
+            as DigestDeliveryOutcome.Executed
+        assertTrue(recovered.complete)
+        assertEquals("$date 收纳摘要", publisher.published.single().title)
+        pending = pending - date
+        assertTrue(pending.isEmpty())
+        assertEquals(
+            DigestDeliveryOutcome.AlreadyComplete,
+            delivery.deliver("guest", date, early, mapOf(recovered.storedKey to recovered.execution)) { true },
+        )
+
+        val late = nextDay.atTime(9, 1).atZone(now.zone)
+        val lateDue = pendingDigestDates(pending, dueDigestDates(late, time, nextDay))
+        assertEquals(listOf(nextDay), lateDue)
+        val nextDigest = delivery.deliver("guest", nextDay, late, mapOf(recovered.storedKey to recovered.execution)) { true }
+            as DigestDeliveryOutcome.Executed
+        assertTrue(nextDigest.complete)
+        assertNotEquals(recovered.execution.eventId, nextDigest.execution.eventId)
+        assertEquals(2, publisher.published.size)
+        assertEquals(1, publisher.published.count { it.title == "$date 收纳摘要" })
+        assertEquals(1, publisher.published.count { it.title == "今日收纳摘要" })
     }
 
     @Test
@@ -176,8 +333,10 @@ class DailyDigestBuilderTest {
         platform.setProtectionEnabled(true)
         val result = DailyDigestDelivery(records, DecisionActionExecutor(platform))
             .deliver("guest", date, now.plusDays(1), emptyMap()) { true }
-        assertEquals(key, requireNotNull(result).first)
-        assertEquals(legacy.envelope.eventId, result.second.eventId)
+        require(result is DigestDeliveryOutcome.Executed)
+        assertEquals(key, result.storedKey)
+        assertEquals(legacy.envelope.eventId, result.execution.eventId)
+        assertTrue(result.complete)
         assertEquals(original.envelope.notificationKey, publisher.published.single().notificationTag)
         assertTrue(publisher.published.single().content.startsWith(date.toString()))
         assertEquals(2, records.observeRecords().first().size)

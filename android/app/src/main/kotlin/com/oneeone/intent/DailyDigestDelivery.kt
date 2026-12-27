@@ -15,13 +15,49 @@ internal fun nextDigestAt(now: ZonedDateTime, time: LocalTime): ZonedDateTime {
     return if (today.isAfter(now)) today else now.toLocalDate().plusDays(1).atTime(time).atZone(now.zone)
 }
 
-// A delayed alarm may arrive after midnight. Limit catch-up to the preceding natural day.
+// A stored schedule is the first occurrence that has not been accounted for yet. If the process
+// missed several days, keep every elapsed occurrence as due instead of advancing past them.
 internal fun dueDigestDates(now: ZonedDateTime, time: LocalTime, scheduled: LocalDate?): List<LocalDate> {
     val today = now.toLocalDate()
-    return buildList {
-        if (scheduled == today.minusDays(1)) add(scheduled)
-        if (!today.atTime(time).atZone(now.zone).isAfter(now)) add(today)
+    val dates = linkedSetOf<LocalDate>()
+    var date = scheduled ?: today
+    if (!date.isAfter(today)) {
+        while (!date.isAfter(today)) {
+            if (!date.atTime(time).atZone(now.zone).isAfter(now)) dates.add(date)
+            date = date.plusDays(1)
+        }
     }
+    // Today's digest may still gain archived items after the first post-schedule refresh. Keep
+    // today eligible until midnight even if the next-occurrence marker already moved to tomorrow.
+    if (!today.atTime(time).atZone(now.zone).isAfter(now)) dates.add(today)
+    return dates.toList()
+}
+
+/** Pending dates are independent of the next scheduled occurrence and survive until settled. */
+internal fun pendingDigestDates(pending: Set<LocalDate>, dueToday: List<LocalDate>): List<LocalDate> =
+    (pending + dueToday).sorted()
+
+internal fun decodePendingDigestDates(raw: String?): Set<LocalDate> =
+    raw.orEmpty().split(',').mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
+
+internal fun encodePendingDigestDates(dates: Collection<LocalDate>): String =
+    dates.distinct().sorted().joinToString(",") { it.toString() }
+
+internal sealed interface DigestDeliveryOutcome {
+    /**
+     * [complete] requires both the persisted digest identity and a PUBLISHED execution. An
+     * execution with a mismatched event id or any other status remains retryable.
+     */
+    data class Executed(
+        val storedKey: String,
+        val execution: DecisionExecutionResult,
+        val complete: Boolean,
+    ) : DigestDeliveryOutcome
+
+    data object AlreadyComplete : DigestDeliveryOutcome
+    data object NoData : DigestDeliveryOutcome
+    data object Deferred : DigestDeliveryOutcome
+    data object UnreadableRecord : DigestDeliveryOutcome
 }
 
 /**
@@ -38,30 +74,38 @@ internal class DailyDigestDelivery(
         now: ZonedDateTime,
         executions: Map<String, DecisionExecutionResult>,
         stillActive: () -> Boolean,
-    ): Pair<String, DecisionExecutionResult>? {
+    ): DigestDeliveryOutcome {
         val key = DailyDigestBuilder.key(accountId, date)
         val records = notifications.observeRecords().first()
-        if (!stillActive()) return null
+        if (!stillActive()) return DigestDeliveryOutcome.Deferred
         val existing = DailyDigestBuilder.existing(records, key, date)
         val record = existing ?: DailyDigestBuilder.build(
             accountId, records, date, now.toInstant().toEpochMilli(), now.zone,
-        )?.also { notifications.save(it) } ?: return null
+        )?.also { notifications.save(it) } ?: return DigestDeliveryOutcome.NoData
 
         val storedKey = record.envelope.notificationKey
         val previous = executions[storedKey]
         if (previous?.eventId == record.envelope.eventId && previous.status == DecisionExecutionStatus.PUBLISHED) {
-            return null
+            return DigestDeliveryOutcome.AlreadyComplete
         }
-        if (!stillActive()) return null
+        if (!stillActive()) return DigestDeliveryOutcome.Deferred
 
         // Recover the original snapshot after interruption, even if more items arrived since.
-        val counts = summaryCounts.matchEntire(record.envelope.content) ?: return null
+        val counts = summaryCounts.matchEntire(record.envelope.content) ?: return DigestDeliveryOutcome.UnreadableRecord
+        val count = counts.groupValues[1].toIntOrNull() ?: return DigestDeliveryOutcome.UnreadableRecord
+        val apps = counts.groupValues[2].toIntOrNull() ?: return DigestDeliveryOutcome.UnreadableRecord
         val summary = DigestSummary(
-            count = counts.groupValues[1].toIntOrNull() ?: return null,
-            apps = counts.groupValues[2].toIntOrNull() ?: return null,
+            count = count,
+            apps = apps,
             previousDate = date.takeUnless { it == now.toLocalDate() },
         )
-        return storedKey to executor.execute(key, record.decision, summary)
+        val execution = executor.execute(key, record.decision, summary)
+        return DigestDeliveryOutcome.Executed(
+            storedKey = storedKey,
+            execution = execution,
+            complete = execution.eventId == record.envelope.eventId &&
+                execution.status == DecisionExecutionStatus.PUBLISHED,
+        )
     }
 
     private companion object {

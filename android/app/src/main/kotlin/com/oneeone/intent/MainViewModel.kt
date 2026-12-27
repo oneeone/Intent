@@ -1126,23 +1126,56 @@ class MainViewModel @JvmOverloads constructor(
         val time = digestTime() ?: return
         val now = ZonedDateTime.now()
         val scheduleKey = storeKey("digest_due_date", id)
+        val pendingKey = storeKey("digest_pending_dates", id)
         val scheduled = prefs.getString(scheduleKey, null)?.let { LocalDate.parse(it) }
-        val dates = dueDigestDates(now, time, scheduled)
+        val due = dueDigestDates(now, time, scheduled)
+        val storedPending = decodePendingDigestDates(prefs.getString(pendingKey, null))
+        val dates = pendingDigestDates(storedPending, due)
+        var pending = storedPending + due
         val next = nextDigestAt(now, time).toLocalDate()
         if (dates.isNotEmpty() && !refreshNotificationHealth()) return
 
+        fun stillCurrent() = id == identity && stores === repositories.value && time == digestTime()
+        // Record every elapsed occurrence before attempting it. Advancing the next occurrence must
+        // never discard an incomplete date, including when the process stops after saving a digest.
+        if (stillCurrent()) {
+            val editor = prefs.edit()
+            if (pending != storedPending) {
+                editor.putString(pendingKey, encodePendingDigestDates(pending))
+            }
+            if (scheduled != next) editor.putString(scheduleKey, next.toString())
+            editor.apply()
+        }
+
         val delivery = DailyDigestDelivery(stores.notifications, actionExecutor)
         for (date in dates) {
-            val result = delivery.deliver(id, date, now, _decisionExecutions.value) {
-                id == identity && stores === repositories.value && time == digestTime() && protectionPreference.enabled
-            } ?: continue
-            val updated = _decisionExecutions.value + result
-            if (stores.persistent) DecisionExecutionStore(prefs, id).write(updated)
-            if (id != identity || stores !== repositories.value) return
-            _decisionExecutions.value = updated
-        }
-        if (scheduled != next && id == identity && time == digestTime()) {
-            prefs.edit().putString(scheduleKey, next.toString()).apply()
+            val outcome = delivery.deliver(id, date, now, _decisionExecutions.value) {
+                stillCurrent() && protectionPreference.enabled
+            }
+            val terminal = when (outcome) {
+                is DigestDeliveryOutcome.Executed -> {
+                    val updated = _decisionExecutions.value + (outcome.storedKey to outcome.execution)
+                    if (stores.persistent) DecisionExecutionStore(prefs, id).write(updated)
+                    if (!stillCurrent()) return
+                    _decisionExecutions.value = updated
+                    outcome.complete
+                }
+                DigestDeliveryOutcome.AlreadyComplete,
+                DigestDeliveryOutcome.NoData -> true
+                DigestDeliveryOutcome.Deferred,
+                DigestDeliveryOutcome.UnreadableRecord -> false
+            }
+            if (!terminal) continue
+            // Remove the retry marker only after the PUBLISHED execution is durable. A crash in
+            // between leaves the date pending; the persisted execution then prevents a second post.
+            pending = pending - date
+            if (stillCurrent()) {
+                val editor = prefs.edit()
+                if (pending.isEmpty()) editor.remove(pendingKey) else {
+                    editor.putString(pendingKey, encodePendingDigestDates(pending))
+                }
+                editor.apply()
+            }
         }
     }
 
@@ -1303,7 +1336,8 @@ class MainViewModel @JvmOverloads constructor(
 
     fun setDailyDigest(enabled: Boolean) {
         _dailyDigest.value = enabled
-        prefs.edit().putBoolean("daily_digest", enabled).remove(storeKey("digest_due_date")).apply()
+        prefs.edit().putBoolean("daily_digest", enabled)
+            .remove(storeKey("digest_due_date")).remove(storeKey("digest_pending_dates")).apply()
         refreshDailyDigest()
     }
 
@@ -1330,7 +1364,8 @@ class MainViewModel @JvmOverloads constructor(
     fun setRememberTime(value: String) {
         val time = runCatching { LocalTime.parse(value) }.getOrNull() ?: return
         _rememberTime.value = time.toString()
-        prefs.edit().putString("remember_time", time.toString()).remove(storeKey("digest_due_date")).apply()
+        prefs.edit().putString("remember_time", time.toString())
+            .remove(storeKey("digest_due_date")).remove(storeKey("digest_pending_dates")).apply()
         refreshDailyDigest()
     }
 

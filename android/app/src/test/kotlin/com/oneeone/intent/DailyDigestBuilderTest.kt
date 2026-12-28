@@ -10,6 +10,7 @@ import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.NotificationEnvelope
 import com.oneeone.intent.model.RiskLevel
 import com.oneeone.intent.system.DecisionActionExecutor
+import com.oneeone.intent.system.DecisionExecutionResult
 import com.oneeone.intent.system.DecisionExecutionStatus
 import com.oneeone.intent.system.FakePlatformCapability
 import com.oneeone.intent.system.FakeProxyAlertPublisher
@@ -25,6 +26,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 class DailyDigestBuilderTest {
     private val date = LocalDate.of(2026, 12, 22)
@@ -317,6 +319,72 @@ class DailyDigestBuilderTest {
         assertEquals(2, publisher.published.size)
         assertEquals(1, publisher.published.count { it.title == "$date 收纳摘要" })
         assertEquals(1, publisher.published.count { it.title == "今日收纳摘要" })
+    }
+
+    @Test
+    fun restartRebuildsOnlyUnfinishedDatesFromThisAccountsRetainedRecords() = runBlocking {
+        val saved = build("guest")
+        val key = saved.envelope.notificationKey
+        val records = listOf(saved, item, build("other"))
+        val publisher = FakeProxyAlertPublisher()
+        val ready = FakePlatformCapability.defaultFakeSnapshot().copy(protectionEnabled = true)
+        val platform = FakePlatformCapability(ready.copy(proxyAlertAvailable = false), publisher)
+        val delivery = DailyDigestDelivery(InMemoryNotificationRepository(records), DecisionActionExecutor(platform))
+        val failed = delivery.deliver("guest", date, now, emptyMap()) { true } as DigestDeliveryOutcome.Executed
+        assertEquals(DecisionExecutionStatus.UNSUPPORTED, failed.execution.status)
+        assertFalse(failed.complete)
+        fun pending(results: Map<String, DecisionExecutionResult>) =
+            DailyDigestBuilder.unfinishedDates("guest", records, results)
+
+        assertEquals(setOf(date), pending(emptyMap()))
+        assertEquals(setOf(date), pending(mapOf(key to failed.execution)))
+        assertTrue(DailyDigestBuilder.unfinishedDates("other", listOf(saved), emptyMap()).isEmpty())
+        val published = failed.execution.copy(status = DecisionExecutionStatus.PUBLISHED)
+        assertEquals(setOf(date), pending(mapOf(key to published.copy(eventId = "another-event"))))
+        assertTrue(pending(mapOf(key to published)).isEmpty())
+        assertTrue(publisher.published.isEmpty())
+    }
+
+    @Test
+    fun bothDatesRecoverOnceWhenPermissionReturnsAfterTheSecondDeadline() = runBlocking {
+        val tomorrow = date.plusDays(1)
+        val nextItem = record("android|second", DecisionAction.ARCHIVE, dayStart + 86_400_000, "chat")
+        val repository = InMemoryNotificationRepository(listOf(item, nextItem))
+        val publisher = FakeProxyAlertPublisher()
+        val ready = FakePlatformCapability.defaultFakeSnapshot().copy(protectionEnabled = true)
+        val platform = FakePlatformCapability(ready.copy(notificationPostingGranted = false), publisher)
+        val results = mutableMapOf<String, DecisionExecutionResult>()
+        var persistedPending = ""
+        var scheduled: LocalDate? = null
+        suspend fun refresh(at: ZonedDateTime) {
+            val delivery = DailyDigestDelivery(repository, DecisionActionExecutor(platform))
+            val time = LocalTime.of(9, 0)
+            val dates = pendingDigestDates(decodePendingDigestDates(persistedPending), dueDigestDates(at, time, scheduled))
+            scheduled = nextDigestAt(at, time).toLocalDate()
+            for (day in dates) {
+                val outcome = delivery.deliver("guest", day, at, results) { true }
+                if (outcome is DigestDeliveryOutcome.Executed) results[outcome.storedKey] = outcome.execution
+            }
+            persistedPending = encodePendingDigestDates(
+                DailyDigestBuilder.unfinishedDates("guest", repository.observeRecords().first(), results),
+            )
+        }
+
+        refresh(now)
+        assertEquals(date.toString(), persistedPending)
+        results.clear() // Simulate a missing execution after a process restart.
+        refresh(now.plusDays(1).minusMinutes(10))
+        assertEquals(date.toString(), persistedPending)
+        val late = now.plusDays(1).plusMinutes(1)
+        refresh(late)
+        assertEquals("$date,$tomorrow", persistedPending)
+        assertTrue(publisher.published.isEmpty())
+        platform.updateSnapshot(ready)
+        refresh(late.plusMinutes(1))
+        assertEquals("", persistedPending)
+        refresh(late.plusMinutes(2))
+        assertEquals(listOf("$date 收纳摘要", "今日收纳摘要"), publisher.published.map { it.title })
+        assertEquals(2, repository.observeRecords().first().count { it.decision.reasonCode == "DAILY_DIGEST" })
     }
 
     @Test

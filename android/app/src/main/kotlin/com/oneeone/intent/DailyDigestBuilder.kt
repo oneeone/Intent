@@ -8,6 +8,8 @@ import com.oneeone.intent.model.DecisionSource
 import com.oneeone.intent.model.NotificationCategory
 import com.oneeone.intent.model.NotificationEnvelope
 import com.oneeone.intent.model.RiskLevel
+import com.oneeone.intent.system.DecisionExecutionResult
+import com.oneeone.intent.system.DecisionExecutionStatus
 import com.oneeone.intent.system.DigestSummary
 import java.security.MessageDigest
 import java.time.Instant
@@ -37,6 +39,24 @@ internal object DailyDigestBuilder {
             ?: records.firstOrNull {
                 it.envelope.notificationKey == "$KEY_PREFIX$date" && it.decision.reasonCode == "DAILY_DIGEST"
             }
+
+    // A previous version could advance the schedule before recording an execution. Rebuild
+    // the retry set from retained Room rows, even when no pending preference survived.
+    fun unfinishedDates(
+        accountId: String,
+        records: List<NotificationRecord>,
+        executions: Map<String, DecisionExecutionResult>,
+    ): Set<LocalDate> = buildSet {
+        for (record in records) {
+            val envelope = record.envelope
+            val storedKey = envelope.notificationKey
+            if (record.decision.reasonCode != "DAILY_DIGEST" || !storedKey.startsWith(KEY_PREFIX)) continue
+            val result = executions[storedKey]
+            if (result?.eventId == envelope.eventId && result.status == DecisionExecutionStatus.PUBLISHED) continue
+            val date = runCatching { LocalDate.parse(storedKey.substringAfterLast('|')) }.getOrNull() ?: continue
+            if (storedKey == "$KEY_PREFIX$date" || storedKey == key(accountId, date)) add(date)
+        }
+    }
 
     fun build(
         accountId: String,

@@ -37,6 +37,9 @@ internal class NotificationTestStores(private val context: Context) {
     fun records(accountId: String = activeAccount()): List<NotificationRecord> =
         runBlocking { accounts.forAccount(accountId).notifications.observeRecords().first() }
 
+    fun save(record: NotificationRecord, accountId: String = activeAccount()) =
+        runBlocking { accounts.forAccount(accountId).notifications.save(record) }
+
     fun executions(accountId: String = activeAccount()): Map<String, DecisionExecutionResult> =
         DecisionExecutionStore(prefs, accountId).read()
 

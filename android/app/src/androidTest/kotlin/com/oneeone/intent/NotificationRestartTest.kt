@@ -27,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
 
 /** Each method runs in its own instrumentation process, in the order set by the CI script. */
 @RunWith(AndroidJUnit4::class)
@@ -79,8 +80,22 @@ class NotificationRestartTest {
             // Leave a Room record without an execution to exercise recovery in the next process.
             manager.cancel(digestKey, digestKey.hashCode())
             DecisionExecutionStore(prefs, "guest").write(stores.executions() - digestKey)
-            check(prefs.edit().putBoolean("restart_fixture", true).commit())
+            // Reproduce a prior-version snapshot with no pending marker and yesterday's execution
+            // missing. Keep the device clock unchanged and the next schedule ahead of today.
+            val yesterday = LocalDate.now().minusDays(1)
+            val oldKey = DailyDigestBuilder.key("guest", yesterday)
+            val oldEvent = "evt-$oldKey"
+            val template = checkNotNull(record(DIGEST))
+            stores.save(template.copy(
+                envelope = template.envelope.copy(notificationKey = oldKey, eventId = oldEvent, title = OLD_DIGEST),
+                decision = template.decision.copy(eventId = oldEvent),
+            ))
+            check(prefs.edit().putBoolean("restart_fixture", true)
+                .putString("store_guest_digest_due_date", yesterday.plusDays(2).toString())
+                .remove("store_guest_digest_pending_dates")
+                .commit())
             assertTrue(checkpoints.edit().putInt("seed_pid", Process.myPid())
+                .putString("old_digest_event_id", oldEvent)
                 .putString("digest_event_id", eventId(DIGEST))
                 .putString("first_event_id", eventId(FIRST_TITLE))
                 .putString("first_otp_event_id", firstOtpExecution.eventId)
@@ -107,6 +122,11 @@ class NotificationRestartTest {
             }
             val restoredDigest = checkNotNull(execution(DIGEST))
             assertEquals(checkpoints.getString("digest_event_id", null), restoredDigest.eventId)
+            compose.waitUntil(timeoutMillis = 20_000) {
+                execution(OLD_DIGEST)?.status == DecisionExecutionStatus.PUBLISHED
+            }
+            val restoredOldDigest = checkNotNull(execution(OLD_DIGEST))
+            assertEquals(checkpoints.getString("old_digest_event_id", null), restoredOldDigest.eventId)
             val originalOtp = checkNotNull(record(FIRST_OTP))
             val originalOtpKey = originalOtp.envelope.notificationKey
             val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
@@ -116,6 +136,7 @@ class NotificationRestartTest {
             post(SECOND_TITLE, "promotion fixture")
             assertArchive(SECOND_TITLE)
             assertEquals(restoredDigest, execution(DIGEST))
+            assertEquals(restoredOldDigest, execution(OLD_DIGEST))
             assertEquals(originalEventId, eventId(FIRST_TITLE))
             val originalExecution = checkNotNull(execution(FIRST_OTP))
             assertEquals(checkpoints.getString("first_otp_event_id", null), originalExecution.eventId)
@@ -193,6 +214,7 @@ class NotificationRestartTest {
 
     private companion object {
         const val DIGEST = "今日收纳摘要"
+        const val OLD_DIGEST = "此前未完成的摘要"
         const val FIRST_TITLE = "W2D6-promotion-before-restart"
         const val FIRST_OTP = "W2D6-otp-before-restart"
         const val SECOND_TITLE = "W2D6-promotion-after-restart"

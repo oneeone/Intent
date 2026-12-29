@@ -730,7 +730,7 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -746,23 +746,27 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
+                // 先给处理结果：用户扫列表时第一眼就能看到这条被保护、提醒还是收纳
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = appLabel(record.envelope.packageName),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = color,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Pill(text = actionLabel(action), color = color)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = appLabel(record.envelope.packageName),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(timeText(record.envelope.postedAtEpochMillis), fontSize = 10.sp, color = TextSecondary)
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = record.envelope.title.ifBlank { "无标题通知" },
                     fontSize = 14.sp,
@@ -777,10 +781,13 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
                     color = TextSecondary,
                     maxLines = 2,
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    cardPills(record).forEachIndexed { index, text ->
-                        Pill(text = text, color = if (index == 0) color else TextSecondary)
+                val tags = cardPills(record)
+                if (tags.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tags.forEach { text ->
+                            Pill(text = text, color = TextSecondary)
+                        }
                     }
                 }
             }
@@ -979,13 +986,14 @@ internal fun appLabel(packageName: String): String = when {
     else -> packageName.substringAfterLast('.')
 }
 
-/** 卡片下沿的标签：手动添加时第一个就是用户自己写的词。 */
+/** 卡片下沿的补充标签：处理结果已放在卡片顶部，这里只留原因或手动添加标记。 */
 private fun cardPills(record: NotificationRecord): List<String> {
     val code = record.decision.reasonCode
     return if (code.startsWith("MANUAL:")) {
         listOf(code.removePrefix("MANUAL:").ifBlank { actionLabel(record.decision.action) }, "手动添加")
     } else {
-        listOf(actionLabel(record.decision.action), reasonLabel(code))
+        val reason = reasonLabel(code)
+        if (reason.isBlank() || reason == actionLabel(record.decision.action)) emptyList() else listOf(reason)
     }
 }
 

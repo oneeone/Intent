@@ -485,6 +485,9 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 val key = entry.arguments?.getString("notificationKey")
                 val record = records.firstOrNull { it.envelope.notificationKey == key }
                 val execution = record?.let(executions::forRecord)
+                val postingPermissionUnavailable =
+                    execution?.status == DecisionExecutionStatus.FAILED &&
+                        execution.reason?.contains("通知发送权限不可用") == true
                 // 规则可能改过名：按这条判断的发生时刻去快照里取当时那一版
                 LaunchedEffect(record?.decision?.eventId) {
                     mainViewModel.loadDetailRuleName(record)
@@ -500,6 +503,9 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                         DecisionExecutionStatus.FAILED -> execution.reason ?: "发布失败"
                         null -> null
                     },
+                    postingPermissionUnavailable = postingPermissionUnavailable,
+                    postingPermissionNowGranted = healthState.notificationPostingGranted,
+                    onOpenPostingSettings = { openNotificationPostingSettings(uiContext) },
                     ruleId = record?.decision?.matchedRuleId,
                     corrected = record?.let { correctedIds.contains(it.decision.eventId) } == true,
                     onCorrect = { toAction, reason, note ->

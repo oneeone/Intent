@@ -105,6 +105,50 @@ fun HealthScreen(
         )
     }
     val verificationComplete = healthState.verificationLevel == VerificationLevel.DEVICE_VERIFIED
+    val missing = buildList {
+        if (!accessGranted) add("通知访问")
+        if (!healthState.listenerConnected) add("监听连接")
+        if (!healthState.notificationPostingGranted) add("通知发送")
+        if (!healthState.policyAccessGranted) add("免打扰策略")
+        if (!healthState.proxyAlertAvailable) add("代理提醒")
+        if (!healthState.preSilenceAvailable) add("系统预静音")
+    }
+    val nextStepDetail = when {
+        !accessGranted -> "未获得通知访问权限。去系统设置勾选 Intent，返回后点「重新检测」。"
+        state == AppRunState.READY_PAUSED ->
+            if (missing.isEmpty()) "权限已就绪，保护还没有开启。点下方「开启保护」开始收纳通知。"
+            else "保护当前已暂停。点下方「开启保护」；另有 ${missing.joinToString("、")} 不可用，可在能力明细查看。"
+        state == AppRunState.DANGER_PAUSED || !healthState.listenerConnected ->
+            "监听连接已断开，保护已自动暂停。先尝试重连；仍连不上请检查系统通知使用权。"
+        state == AppRunState.DEGRADED && !healthState.notificationPostingGranted ->
+            "通知发送权限不可用，验证码等重要提醒无法发出。开启权限后，再点亮新通知验证。"
+        state == AppRunState.DEGRADED && !healthState.policyAccessGranted ->
+            "免打扰策略不可用，暂时无法按安静时段工作。点「重新检测」复查系统状态。"
+        state == AppRunState.DEGRADED && !healthState.proxyAlertAvailable ->
+            "代理提醒不可用。可在下方能力明细里管理代理提醒权限，或点「重新检测」。"
+        state == AppRunState.DEGRADED && !healthState.preSilenceAvailable ->
+            "系统预静音不可用，部分机型不支持或仍需真机验证；已开启的保护不受影响。"
+        state == AppRunState.DEGRADED -> "部分能力暂时不可用，保护仍在运行；逐项处理下面标出的问题。"
+        state == AppRunState.RUNNING -> "六项能力全部可用，保护正在运行，保持当前设置即可。"
+        else -> "按下方提示补齐能力后，再继续保护。"
+    }
+    val nextStepActionLabel: String? = when {
+        !accessGranted -> "去开权限"
+        state == AppRunState.READY_PAUSED -> null
+        onReconnect != null && (!healthState.listenerConnected || state == AppRunState.DANGER_PAUSED) -> "尝试重连监听"
+        state == AppRunState.DANGER_PAUSED -> "检查通知访问"
+        state == AppRunState.DEGRADED && !healthState.notificationPostingGranted && onOpenPostingSettings != null ->
+            "去开启通知发送"
+        state == AppRunState.DEGRADED && !healthState.policyAccessGranted -> "重新检测"
+        else -> null
+    }
+    val nextStepAction: (() -> Unit)? = when (nextStepActionLabel) {
+        "去开权限", "检查通知访问" -> onOpenPermission
+        "尝试重连监听" -> onReconnect
+        "去开启通知发送" -> onOpenPostingSettings
+        "重新检测" -> onRefresh
+        else -> null
+    }
 
     Column(
         modifier = modifier
@@ -171,21 +215,60 @@ fun HealthScreen(
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.9f),
                 )
-                if (state == AppRunState.UNCONFIGURED) {
+                if (state != AppRunState.UNCONFIGURED) {
                     Spacer(Modifier.height(12.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.95f))
-                            .clickable(onClick = onOpenPermission)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(50)),
                     ) {
-                        Text("去开权限", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF565F79))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(available.toFloat() / capabilities.size)
+                                .height(6.dp)
+                                .background(Color.White, RoundedCornerShape(50)),
+                        )
                     }
-                } else if (!healthState.listenerConnected && onReconnect != null) {
-                    TextButton(onClick = onReconnect) {
-                        Text("尝试重连监听", color = Color.White)
-                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .background(CardBg, RoundedCornerShape(16.dp))
+                .border(1.dp, DividerSoft, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("下一步", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (state == AppRunState.RUNNING) "无需处理" else "先做这件事",
+                    fontSize = 11.sp,
+                    color = TextSecondary,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(nextStepDetail, fontSize = 13.sp, lineHeight = 19.sp, color = TextPrimary)
+            if (nextStepActionLabel != null && nextStepAction != null) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(BrandIndigo)
+                        .clickable(onClick = nextStepAction)
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        nextStepActionLabel,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
                 }
             }
         }
@@ -200,7 +283,15 @@ fun HealthScreen(
         )
         Spacer(Modifier.height(8.dp))
 
-        Column(
+        val capabilityHints = mapOf(
+        "通知访问" to "去系统设置勾选 Intent",
+        "免打扰策略" to "重新检测或检查系统设置",
+        "通知发送" to "去系统设置允许发送通知",
+        "监听连接" to "尝试重连监听",
+        "系统预静音" to "当前设备或系统暂不支持",
+        "代理提醒" to "需先开启通知发送权限",
+    )
+    Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
@@ -209,7 +300,7 @@ fun HealthScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
             capabilities.forEach { (label, ok) ->
-                CapabilityRow(label = label, available = ok)
+                CapabilityRow(label = label, available = ok, hint = if (ok) null else capabilityHints[label])
             }
             if (!healthState.proxyAlertAvailable && onOpenPostingSettings != null) {
                 TextButton(onClick = onOpenPostingSettings) {
@@ -291,13 +382,20 @@ fun HealthScreen(
 }
 
 @Composable
-private fun CapabilityRow(label: String, available: Boolean) {
+private fun CapabilityRow(label: String, available: Boolean, hint: String? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 13.sp, color = TextPrimary)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontSize = 13.sp, color = TextPrimary)
+            if (!available && hint != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(hint, fontSize = 11.sp, color = TextSecondary)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
         Box(
             modifier = Modifier
                 .background(

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.oneeone.intent.data.NotificationRecord
 import com.oneeone.intent.CodeRequestState
+import com.oneeone.intent.feature.health.HealthScreen
 import com.oneeone.intent.feature.inbox.InboxDetailScreen
 import com.oneeone.intent.feature.rules.RuleCreateScreen
 import com.oneeone.intent.feature.rules.RulesScreen
@@ -28,6 +29,7 @@ import com.oneeone.intent.model.RiskLevel
 import com.oneeone.intent.model.Rule as IntentRule
 import com.oneeone.intent.model.VerificationLevel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -220,6 +222,96 @@ class KeyScreensTest {
         }
         rule.onNodeWithText("已暂停").assertIsDisplayed()
         rule.onNodeWithText("开启保护").assertIsDisplayed()
+    }
+
+    @Test
+    fun home_ready_shows_next_step_before_enabling_protection() {
+        rule.setContent {
+            IntentTheme {
+                HomeScreen(
+                    healthState = fakeHealthState(AppRunState.READY_PAUSED),
+                    rules = emptyList(),
+                    records = emptyList(),
+                    nickname = null,
+                    handledToday = 0,
+                    onToggleProtection = {},
+                    onOpenRules = {},
+                    onOpenInbox = {},
+                    onOpenCompleted = {},
+                    onOpenRecord = {},
+                    accessGranted = true,
+                )
+            }
+        }
+        rule.onNodeWithText("下一步 · 开启保护，开始收纳通知").assertIsDisplayed()
+    }
+
+    @Test
+    fun health_posting_missing_shows_next_step_and_settings_entry() {
+        var opened = 0
+        rule.setContent {
+            IntentTheme {
+                HealthScreen(
+                    healthState = fakeHealthState(AppRunState.DEGRADED).copy(
+                        notificationPostingGranted = false,
+                        proxyAlertAvailable = false,
+                    ),
+                    onToggleProtection = {},
+                    onRefresh = {},
+                    onBack = {},
+                    accessGranted = true,
+                    onOpenPostingSettings = { opened += 1 },
+                )
+            }
+        }
+        rule.onNodeWithText("下一步").assertIsDisplayed()
+        rule.onNodeWithText("通知发送权限不可用", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("去开启通知发送").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun detail_failed_posting_jumps_to_settings_and_keeps_history_after_return() {
+        var opened = 0
+        val granted = mutableStateOf(false)
+        rule.setContent {
+            IntentTheme {
+                InboxDetailScreen(
+                    record = sampleRecord("验证码通知"),
+                    onBack = {},
+                    proxyAlertStatus = "通知发送权限不可用",
+                    postingPermissionUnavailable = true,
+                    postingPermissionNowGranted = granted.value,
+                    onOpenPostingSettings = {
+                        opened += 1
+                        granted.value = true
+                    },
+                )
+            }
+        }
+        rule.onNodeWithText("代理提醒：通知发送权限不可用").assertIsDisplayed()
+        rule.onNodeWithText("去开启通知发送").performClick()
+        assertEquals(1, opened)
+        // 从系统设置返回后，历史失败结果仍然保留，只隐藏已经不需要的设置入口
+        rule.onNodeWithText("代理提醒：通知发送权限不可用").assertIsDisplayed()
+        rule.onNodeWithText("通知发送权限已恢复", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("去开启通知发送").assertDoesNotExist()
+        assertTrue(granted.value)
+    }
+
+    @Test
+    fun detail_reason_sentence_visible_without_expanding() {
+        rule.setContent {
+            IntentTheme {
+                InboxDetailScreen(
+                    record = sampleRecord("包裹状态更新"),
+                    onBack = {},
+                    ruleName = "包裹提醒",
+                )
+            }
+        }
+        rule.onNodeWithText("包裹提醒", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("命中规则").assertDoesNotExist()
     }
 
     @Test

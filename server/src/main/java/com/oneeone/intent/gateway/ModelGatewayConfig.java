@@ -24,11 +24,22 @@ public class ModelGatewayConfig {
             ObjectMapper objectMapper,
             @Value("${intent.mock-mode:true}") boolean mockMode,
             @Value("${intent.model.circuit-breaker-failure-threshold:3}") int failureThreshold,
-            @Value("${intent.model.circuit-breaker-cooldown-ms:30000}") long cooldownMs
+            @Value("${intent.model.circuit-breaker-cooldown-ms:30000}") long cooldownMs,
+            @Value("${intent.model.timeout-ms:1500}") long timeoutMs,
+            @Value("${intent.model.cache-enabled:true}") boolean cacheEnabled,
+            @Value("${intent.model.cache-ttl-ms:60000}") long cacheTtlMs,
+            @Value("${intent.model.cache-max-entries:256}") int cacheMaxEntries
     ) {
         ModelGateway delegate = mockMode
                 ? new MockModelGateway(objectMapper)
                 : new UnavailableModelGateway("真实模型尚未接入（intent.mock-mode=false）");
-        return new CircuitBreakerModelGateway(delegate, failureThreshold, cooldownMs);
+
+        // 由内到外：超时 → 缓存 → 熔断，保证失败与慢请求都进入熔断统计，
+        // 缓存命中则不触碰下游，也无需等待超时预算。
+        ModelGateway gateway = new TimeoutModelGateway(delegate, timeoutMs);
+        if (cacheEnabled) {
+            gateway = new CachedModelGateway(gateway, cacheTtlMs, cacheMaxEntries);
+        }
+        return new CircuitBreakerModelGateway(gateway, failureThreshold, cooldownMs);
     }
 }

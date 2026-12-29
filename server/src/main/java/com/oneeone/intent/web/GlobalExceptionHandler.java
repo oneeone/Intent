@@ -61,6 +61,12 @@ public class GlobalExceptionHandler {
         return build(exception.getErrorCode(), exception.getMessage(), null);
     }
 
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> rateLimited(RateLimitExceededException exception) {
+        log.warn("请求被限流 requestId={}", MDC.get("requestId"));
+        return build(ErrorCode.RATE_LIMITED, exception.getMessage(), null);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> unexpected(Exception exception) {
         log.error("未预期异常 requestId={}", MDC.get("requestId"), exception);

@@ -26,11 +26,20 @@ management:
 
 intent:
   mock-mode: ${INTENT_MOCK_MODE:true}
-  model-timeout-ms: ${INTENT_MODEL_TIMEOUT_MS:1500}
   model:
+    # 单次模型调用的硬性时间预算，超时返回 MODEL_TIMEOUT。
+    timeout-ms: ${INTENT_MODEL_TIMEOUT_MS:1500}
     # 连续模型失败达到该阈值后开启熔断，冷却期内直接返回 SERVICE_UNAVAILABLE。
     circuit-breaker-failure-threshold: ${INTENT_MODEL_CIRCUIT_FAILURE_THRESHOLD:3}
     circuit-breaker-cooldown-ms: ${INTENT_MODEL_CIRCUIT_COOLDOWN_MS:30000}
+    # 确定性输出的进程内缓存，减少重复模型调用。
+    cache-enabled: ${INTENT_MODEL_CACHE_ENABLED:true}
+    cache-ttl-ms: ${INTENT_MODEL_CACHE_TTL_MS:60000}
+    cache-max-entries: ${INTENT_MODEL_CACHE_MAX_ENTRIES:256}
+  # 模型接口令牌桶限流，保护下游不被突发请求压垮。
+  rate-limit:
+    capacity: ${INTENT_RATE_LIMIT_CAPACITY:10}
+    refill-per-second: ${INTENT_RATE_LIMIT_REFILL_PER_SECOND:2}
 
 app:
   jwt:

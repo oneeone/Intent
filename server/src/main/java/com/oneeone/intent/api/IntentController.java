@@ -1,5 +1,7 @@
 package com.oneeone.intent.api;
 
+import com.oneeone.intent.gateway.ModelGateway;
+import com.oneeone.intent.gateway.ModelHealth;
 import com.oneeone.intent.service.ClassificationService;
 import com.oneeone.intent.service.RuleCompilationService;
 import jakarta.validation.Valid;
@@ -18,21 +20,26 @@ import static com.oneeone.intent.api.ApiModels.*;
 public class IntentController {
     private final RuleCompilationService ruleCompilationService;
     private final ClassificationService classificationService;
+    private final ModelGateway modelGateway;
     private final boolean mockMode;
 
     public IntentController(
             RuleCompilationService ruleCompilationService,
             ClassificationService classificationService,
+            ModelGateway modelGateway,
             @Value("${intent.mock-mode:true}") boolean mockMode
     ) {
         this.ruleCompilationService = ruleCompilationService;
         this.classificationService = classificationService;
+        this.modelGateway = modelGateway;
         this.mockMode = mockMode;
     }
 
     @GetMapping("/health")
     public ApiResponse<HealthResponse> health() {
-        HealthResponse health = new HealthResponse("UP", "intent-server", "0.1.0", mockMode);
+        ModelHealth modelHealth = modelGateway.health();
+        String status = modelHealth.available() ? "UP" : "DEGRADED";
+        HealthResponse health = new HealthResponse(status, "intent-server", "0.1.0", mockMode);
         return ApiResponse.ok(health, currentRequestId());
     }
 

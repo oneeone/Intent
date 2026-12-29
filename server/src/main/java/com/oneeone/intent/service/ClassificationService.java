@@ -1,56 +1,68 @@
 package com.oneeone.intent.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.oneeone.intent.gateway.ModelGateway;
+import com.oneeone.intent.gateway.ModelOutputValidator;
+import com.oneeone.intent.gateway.ModelResult;
+import com.oneeone.intent.gateway.ModelTask;
+import com.oneeone.intent.gateway.ModelTaskType;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
-
-import java.util.Locale;
 
 import static com.oneeone.intent.api.ApiModels.*;
 
+/**
+ * 通知分类应用服务：组装端侧已脱敏的通知字段，通过 {@link ModelGateway} 调用模型，
+ * 校验输出后返回受约束的分类候选。返回的是“建议”，最终动作仍由客户端本地安全策略裁决。
+ */
 @Service
 public class ClassificationService {
-    public ClassificationResponse classify(ClassifyNotificationRequest request) {
-        String text = ((request.title() == null ? "" : request.title()) + " "
-                + (request.content() == null ? "" : request.content())).toLowerCase(Locale.ROOT);
+    private final ModelGateway modelGateway;
+    private final ModelOutputValidator validator;
+    private final ObjectMapper objectMapper;
 
-        if (containsAny(text, "[otp]", "验证码", "动态码")) {
-            return response(NotificationCategory.OTP, RiskLevel.HIGH, ConfidenceLevel.HIGH,
-                    DecisionAction.PROTECT, "OTP_PROTECTED");
-        }
-        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款", "退款", "转账")) {
-            return response(NotificationCategory.FINANCE, RiskLevel.CRITICAL, ConfidenceLevel.HIGH,
-                    DecisionAction.PROTECT, "FINANCE_PROTECTED");
-        }
-        if (containsAny(text, "快递", "物流", "包裹", "配送")) {
-            return response(NotificationCategory.LOGISTICS, RiskLevel.LOW, ConfidenceLevel.HIGH,
-                    DecisionAction.ARCHIVE, "LOGISTICS");
-        }
-        if (containsAny(text, "促销", "广告", "优惠", "折扣")) {
-            return response(NotificationCategory.PROMOTION, RiskLevel.LOW, ConfidenceLevel.MEDIUM,
-                    DecisionAction.ARCHIVE, "PROMOTION");
-        }
-        // 真人消息放在物流/促销之后，且关键词收窄，避免「物流消息」「优惠消息」等被误判为 ALERT。
-        if (containsAny(text, "私聊", "聊天记录", "对方", "回复我")) {
-            return response(NotificationCategory.HUMAN_MESSAGE, RiskLevel.LOW, ConfidenceLevel.MEDIUM,
-                    DecisionAction.ALERT, "HUMAN_MESSAGE");
-        }
-        return response(NotificationCategory.UNKNOWN, RiskLevel.MEDIUM, ConfidenceLevel.LOW,
-                DecisionAction.PROTECT, "UNKNOWN_PROTECTED");
-    }
-
-    private ClassificationResponse response(
-            NotificationCategory category,
-            RiskLevel risk,
-            ConfidenceLevel confidence,
-            DecisionAction action,
-            String reasonCode
+    public ClassificationService(
+            ModelGateway modelGateway,
+            ModelOutputValidator validator,
+            ObjectMapper objectMapper
     ) {
-        return new ClassificationResponse(category, risk, confidence, action, reasonCode);
+        this.modelGateway = modelGateway;
+        this.validator = validator;
+        this.objectMapper = objectMapper;
     }
 
-    private boolean containsAny(String text, String... candidates) {
-        for (String candidate : candidates) {
-            if (text.contains(candidate)) return true;
+    public ClassificationResponse classify(ClassifyNotificationRequest request) {
+        ObjectNode input = objectMapper.createObjectNode();
+        input.put("eventId", request.eventId());
+        input.put("packageName", request.packageName());
+        if (request.title() != null) {
+            input.put("title", request.title());
         }
-        return false;
+        if (request.content() != null) {
+            input.put("content", request.content());
+        }
+        if (request.channelId() != null) {
+            input.put("channelId", request.channelId());
+        }
+
+        ModelResult result = modelGateway.complete(
+                new ModelTask(ModelTaskType.NOTIFICATION_CLASSIFICATION, input, currentRequestId()));
+        validator.validate(ModelTaskType.NOTIFICATION_CLASSIFICATION, result.output());
+
+        JsonNode out = result.output();
+        return new ClassificationResponse(
+                NotificationCategory.valueOf(out.path("category").asText()),
+                RiskLevel.valueOf(out.path("risk").asText()),
+                ConfidenceLevel.valueOf(out.path("confidence").asText()),
+                DecisionAction.valueOf(out.path("suggestedAction").asText()),
+                out.path("reasonCode").asText(),
+                result.profile()
+        );
+    }
+
+    private String currentRequestId() {
+        return MDC.get("requestId");
     }
 }

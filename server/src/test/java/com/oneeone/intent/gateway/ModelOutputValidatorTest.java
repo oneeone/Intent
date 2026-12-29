@@ -225,6 +225,19 @@ class ModelOutputValidatorTest {
         assertInvalid(ModelTaskType.NOTIFICATION_CLASSIFICATION, node);
     }
 
+    @Test
+    void rejectsUnsafeCloudActionsAndLegacyFinanceReason() {
+        for (String category : new String[]{"OTP", "FINANCE"}) {
+            ObjectNode node = validClassification().put("category", category)
+                    .put("risk", "LOW").put("suggestedAction", "ARCHIVE").put("reasonCode", "PROMOTION");
+            assertInvalid(ModelTaskType.NOTIFICATION_CLASSIFICATION, node);
+        }
+        assertInvalid(ModelTaskType.NOTIFICATION_CLASSIFICATION,
+                validClassification().put("category", "FINANCE").put("reasonCode", "FINANCE"));
+        assertInvalid(ModelTaskType.NOTIFICATION_CLASSIFICATION,
+                validClassification().put("category", "PROMOTION").put("suggestedAction", "ARCHIVE"));
+    }
+
     private void assertInvalid(ModelTaskType type, ObjectNode node) {
         ModelGatewayException exception = assertThrows(ModelGatewayException.class, () ->
                 validator.validate(type, node));

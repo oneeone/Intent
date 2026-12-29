@@ -2,6 +2,8 @@ package com.oneeone.intent.web;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,7 +14,7 @@ class TokenBucketRateLimiterTest {
 
     @Test
     void rejectsWhenBucketEmpty() {
-        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(2, 0);
+        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(2, 0.01);
 
         assertTrue(limiter.tryAcquire());
         assertTrue(limiter.tryAcquire());
@@ -20,8 +22,17 @@ class TokenBucketRateLimiterTest {
     }
 
     @Test
+    void rejectionIncludesRetryDelay() {
+        var limiter = new TokenBucketRateLimiter(1, 0.25);
+        limiter.acquire();
+        var exception = assertThrows(RateLimitExceededException.class, limiter::acquire);
+        var response = new GlobalExceptionHandler().rateLimited(exception);
+        assertEquals(429, response.getStatusCode().value());
+        assertEquals("4", response.getHeaders().getFirst("Retry-After"));
+    }
+
+    @Test
     void refillsOverTime() throws InterruptedException {
-        // 容量 2，每秒补充 1 个；先耗尽，等待超过 1 秒后应能再取一个。
         TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(2, 100);
 
         limiter.tryAcquire();

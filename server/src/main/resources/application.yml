@@ -36,7 +36,7 @@ intent:
     cache-enabled: ${INTENT_MODEL_CACHE_ENABLED:true}
     cache-ttl-ms: ${INTENT_MODEL_CACHE_TTL_MS:60000}
     cache-max-entries: ${INTENT_MODEL_CACHE_MAX_ENTRIES:256}
-  # 模型接口令牌桶限流，保护下游不被突发请求压垮。
+  # 编译与分类各自使用一个进程内令牌桶，以下参数对每个桶单独生效。
   rate-limit:
     capacity: ${INTENT_RATE_LIMIT_CAPACITY:10}
     refill-per-second: ${INTENT_RATE_LIMIT_REFILL_PER_SECOND:2}

@@ -1,6 +1,6 @@
 package com.oneeone.intent.gateway;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.LinkedHashMap;
 
 /**
  * 缓存装饰器：对确定性输出做进程内缓存，命中时直接返回，避免重复调用模型。
@@ -13,7 +13,7 @@ public class CachedModelGateway implements ModelGateway {
     private final ModelGateway delegate;
     private final long ttlMs;
     private final int maxEntries;
-    private final ConcurrentHashMap<String, Entry> cache = new ConcurrentHashMap<>();
+    private final LinkedHashMap<String, Entry> cache = new LinkedHashMap<>(16, 0.75f, true);
 
     public CachedModelGateway(ModelGateway delegate, long ttlMs, int maxEntries) {
         this.delegate = delegate;
@@ -24,19 +24,27 @@ public class CachedModelGateway implements ModelGateway {
     @Override
     public ModelResult complete(ModelTask task) {
         String key = task.type().name() + "|" + task.input();
-        long now = System.currentTimeMillis();
-
-        Entry entry = cache.get(key);
-        if (entry != null && now - entry.createdAtMs <= ttlMs) {
-            return entry.result;
-        }
-        if (entry != null) {
-            cache.remove(key, entry); // 过期清理
+        synchronized (cache) {
+            Entry entry = cache.get(key);
+            if (entry != null && System.currentTimeMillis() - entry.createdAtMs < ttlMs) {
+                return entry.result;
+            }
+            cache.remove(key);
         }
 
+        // 下游可能阻塞，不持锁等待模型。
         ModelResult result = delegate.complete(task);
-        if (cache.size() < maxEntries) {
-            cache.put(key, new Entry(result, now));
+        if (maxEntries > 0 && ttlMs > 0) {
+            synchronized (cache) {
+                long now = System.currentTimeMillis();
+                if (cache.size() >= maxEntries) {
+                    cache.values().removeIf(entry -> now - entry.createdAtMs >= ttlMs);
+                }
+                cache.put(key, new Entry(result, now));
+                if (cache.size() > maxEntries) {
+                    cache.pollFirstEntry();
+                }
+            }
         }
         return result;
     }

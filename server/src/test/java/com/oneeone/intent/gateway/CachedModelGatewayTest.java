@@ -52,6 +52,18 @@ class CachedModelGatewayTest {
         assertEquals(2, calls.get(), "缓存过期后应重新调用下游");
     }
 
+    @Test
+    void fullCacheEvictsLeastRecentlyUsedEntry() {
+        AtomicInteger calls = new AtomicInteger();
+        var gateway = new CachedModelGateway(new CountingGateway(calls), 60_000, 2);
+        for (String key : new String[]{"A", "B", "A", "C", "C", "A"}) {
+            gateway.complete(task(key));
+        }
+        assertEquals(3, calls.get());
+        gateway.complete(task("B"));
+        assertEquals(4, calls.get());
+    }
+
     private ModelTask task(String text) {
         ObjectNode input = objectMapper.createObjectNode();
         input.put("text", text);

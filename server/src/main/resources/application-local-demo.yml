@@ -1,0 +1,32 @@
+# 仅本机合成数据演示。每次启动重新建库，禁止连接共享数据库。
+server:
+  address: 127.0.0.1
+spring:
+  datasource:
+    url: jdbc:h2:mem:intent_demo;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: update
+app:
+  jwt:
+    secret: ${random.uuid}${random.uuid}
+  bootstrap:
+    admin:
+      username: ${random.uuid}
+      password: ${random.uuid}
+    demo:
+      username: ${random.uuid}
+      password: ${random.uuid}
+intent:
+  mock-mode: true
+  model:
+    timeout-ms: 1500
+    cache-enabled: true
+    cache-ttl-ms: 60000
+    cache-max-entries: 256
+  rate-limit:
+    capacity: 10
+    refill-per-second: 2

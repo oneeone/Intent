@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
  */
 public class CachedModelGateway implements ModelGateway {
     private final ModelGateway delegate;
+    private final ModelOutputValidator validator = new ModelOutputValidator();
     private final long ttlMs;
     private final int maxEntries;
     private final LinkedHashMap<String, Entry> cache = new LinkedHashMap<>(16, 0.75f, true);
@@ -27,26 +28,32 @@ public class CachedModelGateway implements ModelGateway {
         synchronized (cache) {
             Entry entry = cache.get(key);
             if (entry != null && System.currentTimeMillis() - entry.createdAtMs < ttlMs) {
-                return entry.result;
+                return copy(entry.result);
             }
             cache.remove(key);
         }
 
         // 下游可能阻塞，不持锁等待模型。
         ModelResult result = delegate.complete(task);
+        // 服务层校验发生在网关返回之后，不能依赖它来防止缓存非法结果。
+        validator.validate(task.type(), result.output());
         if (maxEntries > 0 && ttlMs > 0) {
             synchronized (cache) {
                 long now = System.currentTimeMillis();
                 if (cache.size() >= maxEntries) {
                     cache.values().removeIf(entry -> now - entry.createdAtMs >= ttlMs);
                 }
-                cache.put(key, new Entry(result, now));
+                cache.put(key, new Entry(copy(result), now));
                 if (cache.size() > maxEntries) {
                     cache.pollFirstEntry();
                 }
             }
         }
         return result;
+    }
+
+    private static ModelResult copy(ModelResult result) {
+        return new ModelResult(result.output().deepCopy(), result.profile(), result.latencyMs());
     }
 
     @Override

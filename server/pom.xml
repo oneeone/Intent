@@ -18,6 +18,7 @@
 
     <properties>
         <java.version>21</java.version>
+        <h2.scope>test</h2.scope>
     </properties>
 
     <dependencies>
@@ -76,9 +77,21 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <scope>test</scope>
+            <scope>${h2.scope}</scope>
         </dependency>
     </dependencies>
+
+    <profiles>
+        <profile>
+            <id>local-demo</id>
+            <properties>
+                <h2.scope>runtime</h2.scope>
+            </properties>
+            <build>
+                <finalName>intent-local-demo</finalName>
+            </build>
+        </profile>
+    </profiles>
 
     <build>
         <plugins>

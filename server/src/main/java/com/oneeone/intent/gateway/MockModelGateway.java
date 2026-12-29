@@ -75,10 +75,10 @@ public class MockModelGateway implements ModelGateway {
         String text = (input.path("title").asText("") + " " + input.path("content").asText(""))
                 .toLowerCase(Locale.ROOT);
 
-        if (containsAny(text, "[otp]", "验证码", "动态码")) {
+        if (containsAny(text, "[otp]", "验证码", "动态码", "一次性密码", "动态口令")) {
             return classification("OTP", "HIGH", "HIGH", "PROTECT", "OTP_PROTECTED");
         }
-        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款", "退款", "转账")) {
+        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款", "退款", "转账", "余额变动", "账户扣费")) {
             return classification("FINANCE", "CRITICAL", "HIGH", "PROTECT", "FINANCE_PROTECTED");
         }
         if (containsAny(text, "快递", "物流", "包裹", "配送")) {
@@ -111,8 +111,8 @@ public class MockModelGateway implements ModelGateway {
     }
 
     private String detectCategory(String text) {
-        if (containsAny(text, "验证码", "otp")) return "OTP";
-        if (containsAny(text, "支付", "银行卡", "金额", "退款")) return "FINANCE";
+        if (containsAny(text, "验证码", "otp", "动态码", "一次性密码", "动态口令")) return "OTP";
+        if (containsAny(text, "支付", "银行卡", "金额", "退款", "转账", "扣款", "余额变动", "账户扣费")) return "FINANCE";
         if (containsAny(text, "快递", "物流", "包裹")) return "LOGISTICS";
         if (containsAny(text, "促销", "广告", "优惠")) return "PROMOTION";
         if (containsAny(text, "私聊", "聊天记录", "对方", "回复我")) return "HUMAN_MESSAGE";

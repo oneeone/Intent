@@ -110,6 +110,17 @@ class MockModelGatewayTest {
     }
 
     @Test
+    void redactedCardTakesPrecedenceOverPromotionAndLogistics() {
+        for (String title : List.of("限时优惠", "物流消息")) {
+            var out = gateway.complete(classifyTask(title, "尾号 [BANK_CARD] 请核对")).output();
+            assertEquals("FINANCE", out.path("category").asText());
+            assertEquals("CRITICAL", out.path("risk").asText());
+            assertEquals("FINANCE_PROTECTED", out.path("reasonCode").asText());
+            assertEquals("PROTECT", out.path("suggestedAction").asText());
+        }
+    }
+
+    @Test
     void evaluationSamplesAreDeterministic() {
         List<String> otpSamples = List.of("您的验证码为 [OTP]", "验证码：123456", "动态码已发送");
         for (String text : otpSamples) {

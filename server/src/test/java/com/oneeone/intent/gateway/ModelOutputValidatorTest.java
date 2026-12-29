@@ -238,6 +238,18 @@ class ModelOutputValidatorTest {
                 validClassification().put("category", "PROMOTION").put("suggestedAction", "ARCHIVE"));
     }
 
+    @Test
+    void rejectsUnprotectedHighRiskOrLowConfidenceEvenForOrdinaryCategories() {
+        var candidate = validClassification().put("category", "PROMOTION")
+                .put("reasonCode", "PROMOTION").put("suggestedAction", "ARCHIVE");
+        for (String risk : new String[]{"HIGH", "CRITICAL"}) {
+            assertInvalid(ModelTaskType.NOTIFICATION_CLASSIFICATION, candidate.put("risk", risk));
+        }
+        assertInvalid(ModelTaskType.NOTIFICATION_CLASSIFICATION,
+                candidate.put("risk", "LOW").put("confidence", "LOW"));
+        validator.validate(ModelTaskType.NOTIFICATION_CLASSIFICATION, candidate.put("suggestedAction", "PROTECT"));
+    }
+
     private void assertInvalid(ModelTaskType type, ObjectNode node) {
         ModelGatewayException exception = assertThrows(ModelGatewayException.class, () ->
                 validator.validate(type, node));

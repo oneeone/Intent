@@ -87,9 +87,12 @@ public class ModelOutputValidator {
         requireEnum(node, "reasonCode", REASON_CODES);
         String category = node.get("category").asText();
         String reason = node.get("reasonCode").asText();
-        if (("OTP".equals(category) || "FINANCE".equals(category) || reason.endsWith("_PROTECTED"))
-                && !"PROTECT".equals(node.get("suggestedAction").asText())) {
-            throw invalid("受保护分类或原因码要求 PROTECT 动作");
+        RiskLevel risk = RiskLevel.valueOf(node.get("risk").asText());
+        boolean mustProtect = "OTP".equals(category) || "FINANCE".equals(category)
+                || reason.endsWith("_PROTECTED") || risk == RiskLevel.HIGH || risk == RiskLevel.CRITICAL
+                || "LOW".equals(node.get("confidence").asText());
+        if (mustProtect && !"PROTECT".equals(node.get("suggestedAction").asText())) {
+            throw invalid("受保护分类、受保护原因、高风险或低置信度要求 PROTECT 动作");
         }
     }
 

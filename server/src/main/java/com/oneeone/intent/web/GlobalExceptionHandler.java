@@ -58,7 +58,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ModelGatewayException.class)
     public ResponseEntity<ApiResponse<Void>> modelGateway(ModelGatewayException exception) {
         log.warn("模型网关异常 requestId={} code={}", MDC.get("requestId"), exception.getErrorCode());
-        return build(exception.getErrorCode(), exception.getMessage(), null);
+        // 供应商异常可能包含输入正文，只返回错误码对应的固定文案。
+        return build(exception.getErrorCode(), null, null);
     }
 
     @ExceptionHandler(RateLimitExceededException.class)

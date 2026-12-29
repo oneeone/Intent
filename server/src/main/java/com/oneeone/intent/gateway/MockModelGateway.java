@@ -78,7 +78,7 @@ public class MockModelGateway implements ModelGateway {
         if (containsAny(text, "[otp]", "验证码", "动态码", "一次性密码", "动态口令")) {
             return classification("OTP", "HIGH", "HIGH", "PROTECT", "OTP_PROTECTED");
         }
-        if (containsAny(text, "[amount]", "支付", "银行卡", "扣款", "退款", "转账", "余额变动", "账户扣费")) {
+        if (containsAny(text, "[amount]", "[bank_card]", "支付", "银行卡", "扣款", "退款", "转账", "余额变动", "账户扣费")) {
             return classification("FINANCE", "CRITICAL", "HIGH", "PROTECT", "FINANCE_PROTECTED");
         }
         if (containsAny(text, "快递", "物流", "包裹", "配送")) {

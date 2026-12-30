@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneeone.intent.model.AppRunState
 import com.oneeone.intent.model.HealthState
+import com.oneeone.intent.model.VerificationLevel
 
 
 private val BrandIndigo: Color
@@ -61,13 +63,16 @@ fun HealthScreen(
     onToggleProtection: () -> Unit,
     onRefresh: () -> Unit,
     onBack: () -> Unit,
-    accessGranted: Boolean = true,
+    accessGranted: Boolean = healthState.notificationAccessGranted,
     onOpenPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onOpenPostingSettings: (() -> Unit)? = null,
+    onReconnect: (() -> Unit)? = null,
 ) {
     // 授权缺失比暂停更靠前：没授权时能力明细里的「通知访问」就是 false，别照 Fake 报 true
     val state = if (!accessGranted) AppRunState.UNCONFIGURED else healthState.appState
     val running = state == AppRunState.RUNNING || state == AppRunState.DEGRADED
+    val protectionEnabled = running || state == AppRunState.DANGER_PAUSED
     val capabilities = listOf(
         "通知访问" to accessGranted,
         "免打扰策略" to healthState.policyAccessGranted,
@@ -77,6 +82,29 @@ fun HealthScreen(
         "代理提醒" to healthState.proxyAlertAvailable,
     )
     val available = capabilities.count { it.second }
+    val (verificationTitle, verificationDescription, verificationBadge) = when (healthState.verificationLevel) {
+        VerificationLevel.FAKE_ONLY -> Triple(
+            "模拟验证",
+            "当前结果来自 Fake 能力，只用于验证状态流转",
+            "Fake",
+        )
+        VerificationLevel.EMULATOR_VERIFIED -> Triple(
+            "模拟器验证",
+            "系统接入已通过模拟器验证，设备差异仍需真机复核",
+            "模拟器",
+        )
+        VerificationLevel.DEVICE_REQUIRED -> Triple(
+            "系统 API 探测",
+            "已接入 Android 系统状态；由于团队无真机，设备行为仍待验证",
+            "待真机",
+        )
+        VerificationLevel.DEVICE_VERIFIED -> Triple(
+            "真机验证",
+            "系统权限、监听连接与代理提醒已通过设备验证",
+            "已验证",
+        )
+    }
+    val verificationComplete = healthState.verificationLevel == VerificationLevel.DEVICE_VERIFIED
 
     Column(
         modifier = modifier
@@ -135,10 +163,10 @@ fun HealthScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (state == AppRunState.UNCONFIGURED) {
-                        "还没给通知访问权限，Intent 读不到通知"
-                    } else {
-                        "可用能力 $available / ${capabilities.size}"
+                    when (state) {
+                        AppRunState.UNCONFIGURED -> "未获得通知访问权限。授权后请手动开启保护。"
+                        AppRunState.DANGER_PAUSED -> "监听服务已断开，连接恢复后继续保护。"
+                        else -> "可用能力 $available / ${capabilities.size}"
                     },
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.9f),
@@ -153,6 +181,10 @@ fun HealthScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text("去开权限", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF565F79))
+                    }
+                } else if (!healthState.listenerConnected && onReconnect != null) {
+                    TextButton(onClick = onReconnect) {
+                        Text("尝试重连监听", color = Color.White)
                     }
                 }
             }
@@ -179,6 +211,11 @@ fun HealthScreen(
             capabilities.forEach { (label, ok) ->
                 CapabilityRow(label = label, available = ok)
             }
+            if (!healthState.proxyAlertAvailable && onOpenPostingSettings != null) {
+                TextButton(onClick = onOpenPostingSettings) {
+                    Text("管理代理提醒权限")
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -191,15 +228,20 @@ fun HealthScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("模拟模式", fontSize = 13.sp, color = TextPrimary)
+                Text(verificationTitle, fontSize = 13.sp, color = TextPrimary)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "当前用演示数据跑界面，通知监听与拦截尚未接真机系统",
+                    verificationDescription,
                     fontSize = 11.sp,
                     color = TextSecondary,
                 )
             }
-            Text("已开启", fontSize = 11.sp, color = AlertOrange, fontWeight = FontWeight.Medium)
+            Text(
+                verificationBadge,
+                fontSize = 11.sp,
+                color = if (verificationComplete) ProtectGreen else AlertOrange,
+                fontWeight = FontWeight.Medium,
+            )
         }
 
         if (healthState.limitations.isNotEmpty()) {
@@ -233,14 +275,15 @@ fun HealthScreen(
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = onToggleProtection,
+                enabled = accessGranted,
                 modifier = Modifier.fillMaxWidth().height(46.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (running) Color.White else BrandTeal,
-                    contentColor = if (running) BrandIndigo else Color.White,
+                    containerColor = if (protectionEnabled) Color.White else BrandTeal,
+                    contentColor = if (protectionEnabled) BrandIndigo else Color.White,
                 ),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                Text(if (running) "暂停保护" else "开启保护", fontSize = 14.sp)
+                Text(if (protectionEnabled) "暂停保护" else "开启保护", fontSize = 14.sp)
             }
         }
         Spacer(Modifier.height(28.dp))

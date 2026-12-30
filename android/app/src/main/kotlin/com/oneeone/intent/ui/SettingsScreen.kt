@@ -1,5 +1,6 @@
 package com.oneeone.intent.ui
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -24,9 +25,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalTime
 
 @Composable
 fun SettingsScreen(
@@ -42,7 +45,12 @@ fun SettingsScreen(
     onRestoreDemoData: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    digestEnabled: Boolean = true,
+    digestTime: String = "08:00",
+    onDigestEnabledChange: (Boolean) -> Unit = {},
+    onDigestTimeChange: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var showDemoConfirm by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxWidth()) {
@@ -59,6 +67,28 @@ fun SettingsScreen(
                     if (phone != null) {
                         MenuDivider()
                         MenuRow(title = "退出登录", icon = Icons.AutoMirrored.Filled.ExitToApp, onClick = onLogout)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+            item {
+                Panel {
+                    ProfileSwitchRow(
+                        title = "每日收纳摘要",
+                        desc = "保护开启时，每天汇总一次收纳条数和应用数。系统省电时提醒可能延后。",
+                        checked = digestEnabled,
+                        onCheckedChange = onDigestEnabledChange,
+                    )
+                    if (digestEnabled) {
+                        MenuDivider()
+                        MenuRow(title = "摘要提醒时间", trailing = digestTime, onClick = {
+                            val time = runCatching { LocalTime.parse(digestTime) }.getOrDefault(LocalTime.of(8, 0))
+                            TimePickerDialog(
+                                context,
+                                { _, hour, minute -> onDigestTimeChange(LocalTime.of(hour, minute).toString()) },
+                                time.hour, time.minute, true,
+                            ).show()
+                        })
                     }
                 }
             }

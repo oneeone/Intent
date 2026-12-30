@@ -189,4 +189,8 @@ private class FakeNotificationDao : NotificationDao {
     override suspend fun deleteByKey(key: String) {
         records.value = records.value - key
     }
+
+    override suspend fun deletePostedBefore(cutoff: Long) {
+        records.value = records.value.filterValues { it.postedAtEpochMillis >= cutoff }
+    }
 }

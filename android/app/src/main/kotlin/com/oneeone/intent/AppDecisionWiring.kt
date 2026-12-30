@@ -1,5 +1,6 @@
 package com.oneeone.intent
 
+import com.oneeone.intent.data.NotificationRepository
 import com.oneeone.intent.decision.CloudClassificationOutcome
 import com.oneeone.intent.decision.CloudSuggestionDecision
 import com.oneeone.intent.decision.RuleDraftAssembler
@@ -10,6 +11,7 @@ import com.oneeone.intent.model.RuleDraft
 import com.oneeone.intent.network.CloudGateway
 import com.oneeone.intent.network.CloudResult
 import com.oneeone.intent.network.toCloudSuggestion
+import com.oneeone.intent.processing.NotificationIngressProcessor
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -24,6 +26,16 @@ class CloudSuggestionRouter(
     private val decision: CloudSuggestionDecision = CloudSuggestionDecision(),
     private val nanoTime: () -> Long = { System.nanoTime() },
 ) {
+    internal fun ingress(
+        notifications: NotificationRepository,
+        rulesProvider: suspend () -> List<Rule>,
+        cloudEnabled: () -> Boolean,
+    ) = NotificationIngressProcessor(
+        notificationRepository = notifications,
+        rulesProvider = rulesProvider,
+        decide = { envelope, rules -> decide(envelope, rules, cloudEnabled()) },
+    )
+
     suspend fun decide(
         envelope: NotificationEnvelope,
         rules: List<Rule>,
@@ -31,6 +43,10 @@ class CloudSuggestionRouter(
     ): DecisionResult {
         if (!cloudEnabled) return decision.decide(envelope, rules, suggestion = null)
 
+        return decision.decide(envelope, rules, classify(envelope))
+    }
+
+    internal suspend fun classify(envelope: NotificationEnvelope): CloudClassificationOutcome {
         val startedAt = nanoTime()
         val result = try {
             gateway.classify(envelope)
@@ -39,7 +55,7 @@ class CloudSuggestionRouter(
         } catch (_: Exception) {
             null
         }
-        val outcome = when (result) {
+        return when (result) {
             is CloudResult.Success -> CloudClassificationOutcome.Suggested(
                 suggestion = result.value.toCloudSuggestion(),
                 latencyMillis = ((nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L),
@@ -47,7 +63,6 @@ class CloudSuggestionRouter(
             is CloudResult.Failure -> CloudClassificationOutcome.Failed(result.code)
             null -> CloudClassificationOutcome.Failed("NETWORK_UNREACHABLE")
         }
-        return decision.decide(envelope, rules, outcome)
     }
 }
 

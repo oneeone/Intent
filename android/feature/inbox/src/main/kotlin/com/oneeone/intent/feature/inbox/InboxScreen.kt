@@ -113,7 +113,7 @@ private data class PickerItem(val key: String?, val label: String, val count: In
 @Composable
 fun InboxScreen(
     records: List<NotificationRecord>,
-    onOpenDetail: (Int) -> Unit,
+    onOpenDetail: (String) -> Unit,
     onComplete: (NotificationRecord) -> Unit,
     onAdd: (String, String, DecisionAction, NotificationCategory, String?) -> Unit = { _, _, _, _, _ -> },
     onClearAll: () -> Unit = {},
@@ -367,7 +367,6 @@ fun InboxScreen(
                         )
                     }
                     itemsIndexed(dayRecords, key = { _, record -> record.envelope.notificationKey }) { _, record ->
-                    val index = records.indexOf(record)
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = { value ->
                             if (value == SwipeToDismissBoxValue.EndToStart) {
@@ -409,7 +408,7 @@ fun InboxScreen(
                             }
                         },
                     ) {
-                        InboxCard(record = record, onClick = { if (index >= 0) onOpenDetail(index) })
+                        InboxCard(record = record, onClick = { onOpenDetail(record.envelope.notificationKey) })
                     }
                     }
                 }

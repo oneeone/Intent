@@ -479,7 +479,7 @@ private fun RenameDialog(
 }
 
 @Composable
-private fun ProfileSwitchRow(
+internal fun ProfileSwitchRow(
     title: String,
     desc: String,
     checked: Boolean,

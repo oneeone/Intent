@@ -9,6 +9,7 @@ import com.oneeone.intent.model.NotificationEnvelope
 import com.oneeone.intent.model.RiskLevel
 import com.oneeone.intent.model.Rule
 import com.oneeone.intent.model.SensitiveSignal
+import com.oneeone.intent.rule.RuleEngine
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -21,9 +22,12 @@ import org.junit.Test
  */
 class OfflineFallbackDecisionTest {
 
+    private val fixedNow = 1_764_600_000_000L
+    // Latency is reported by RuleEngine's clock. Freeze it here too; otherwise a slow scheduler
+    // can turn the expected local 0 ms into 1 ms even though the cloud latency argument is ignored.
     private val service = CloudSuggestionDecision(
-        localDecision = LocalDecisionService(),
-        clock = { 1_764_600_000_000 },
+        localDecision = LocalDecisionService(ruleEngine = RuleEngine(clock = { fixedNow })),
+        clock = { fixedNow },
     )
 
     private val cloudFailureCodes = listOf(

@@ -15,16 +15,26 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "HTTP_CLOUD_ENABLED", "false")
+        buildConfigField("String", "HTTP_CLOUD_BASE_URL", "\"http://10.0.2.2:8080\"")
     }
 
     buildTypes {
+        create("httpDebug") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".http"
+            versionNameSuffix = "-http"
+            matchingFallbacks += listOf("debug")
+            buildConfigField("boolean", "HTTP_CLOUD_ENABLED", "true")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
-    buildFeatures { compose = true }
+    testBuildType = providers.gradleProperty("intent.testBuildType").orElse("debug").get()
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -72,4 +82,6 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    add("httpDebugImplementation", libs.androidx.compose.ui.tooling)
+    add("httpDebugImplementation", "androidx.compose.ui:ui-test-manifest")
 }

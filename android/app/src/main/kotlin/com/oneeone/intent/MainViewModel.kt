@@ -82,7 +82,8 @@ const val DefaultRetentionDays = 5
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel @JvmOverloads constructor(
     app: Application,
-    private val cloudGateway: CloudGateway = MockCloudGateway(),
+    private val cloudGateway: CloudGateway =
+        (app as? IntentApplication)?.cloudRuntime?.gateway ?: MockCloudGateway(),
 ) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("intent_user", Context.MODE_PRIVATE)
 
@@ -1044,6 +1045,7 @@ class MainViewModel @JvmOverloads constructor(
 
     /** 切换到某个身份：换一套 Room 仓储，别的账号的记录和规则在这个身份下读不到。 */
     private fun loadIdentity(id: String, reopen: Boolean = false) {
+        if (identity != id) (cloudGateway as? SessionCloudGateway)?.invalidate()
         accountLoad?.cancel()
         ingressJob?.cancel()
         ingressProcessor = null
@@ -1356,6 +1358,7 @@ class MainViewModel @JvmOverloads constructor(
     }
 
     fun logout() {
+        (cloudGateway as? SessionCloudGateway)?.invalidate()
         // 退出前把这个账号的完成状态、纠错记录、名字和头像落到它自己的格子里
         persistIdentity()
         persistProfile()
@@ -1505,6 +1508,7 @@ data class CodeRequestState(
 
 /** 验证码链路的失败原因：错误码由服务端给，这里只负责说人话。 */
 internal fun loginCodeFailureMessage(code: String): String = when (code) {
+    "HTTP_AUTH_UNSUPPORTED" -> "测试服务暂不提供短信登录，请在设置中连接测试账号"
     "CODE_INVALID" -> "验证码不对，或者已经过期了"
     "CODE_EXPIRED" -> "验证码过期了，重新获取一条"
     "PHONE_INVALID" -> "这个手机号看起来不对"

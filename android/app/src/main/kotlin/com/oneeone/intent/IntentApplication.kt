@@ -13,6 +13,9 @@ import kotlinx.coroutines.launch
 
 class IntentApplication : Application(), ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
+    internal val cloudRuntime by lazy {
+        AppCloudRuntime(BuildConfig.HTTP_CLOUD_ENABLED, BuildConfig.HTTP_CLOUD_BASE_URL)
+    }
 
     // The listener can start this process before an Activity exists. Both entry points use the same collector.
     internal fun mainViewModel(): MainViewModel =

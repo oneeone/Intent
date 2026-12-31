@@ -49,6 +49,7 @@ fun SettingsScreen(
     digestTime: String = "08:00",
     onDigestEnabledChange: (Boolean) -> Unit = {},
     onDigestTimeChange: (String) -> Unit = {},
+    onOpenCloudConnection: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var showDemoConfirm by remember { mutableStateOf(false) }
@@ -58,6 +59,14 @@ fun SettingsScreen(
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
         ) {
+            if (onOpenCloudConnection != null) {
+                item {
+                    Panel {
+                        MenuRow(title = "连接测试服务", icon = Icons.Filled.Build, onClick = onOpenCloudConnection)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
             item {
                 Panel {
                     Text("账号管理", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)

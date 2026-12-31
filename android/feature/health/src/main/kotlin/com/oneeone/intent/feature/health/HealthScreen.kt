@@ -121,9 +121,9 @@ fun HealthScreen(
         state == AppRunState.DANGER_PAUSED || !healthState.listenerConnected ->
             "监听连接已断开，保护已自动暂停。先尝试重连；仍连不上请检查系统通知使用权。"
         state == AppRunState.DEGRADED && !healthState.notificationPostingGranted ->
-            "通知发送权限不可用，验证码等重要提醒无法发出。开启权限后，再点亮新通知验证。"
+            "通知发送权限不可用，Intent 无法发布代理提醒。开启权限后，可用一条新通知验证。"
         state == AppRunState.DEGRADED && !healthState.policyAccessGranted ->
-            "免打扰策略不可用，暂时无法按安静时段工作。点「重新检测」复查系统状态。"
+            "未获得免打扰策略权限，暂时无法调整系统勿扰设置。点「重新检测」复查系统状态。"
         state == AppRunState.DEGRADED && !healthState.proxyAlertAvailable ->
             "代理提醒不可用。可在下方能力明细里管理代理提醒权限，或点「重新检测」。"
         state == AppRunState.DEGRADED && !healthState.preSilenceAvailable ->
@@ -284,14 +284,18 @@ fun HealthScreen(
         Spacer(Modifier.height(8.dp))
 
         val capabilityHints = mapOf(
-        "通知访问" to "去系统设置勾选 Intent",
-        "免打扰策略" to "重新检测或检查系统设置",
-        "通知发送" to "去系统设置允许发送通知",
-        "监听连接" to "尝试重连监听",
-        "系统预静音" to "当前设备或系统暂不支持",
-        "代理提醒" to "需先开启通知发送权限",
-    )
-    Column(
+            "通知访问" to "去系统设置勾选 Intent",
+            "免打扰策略" to "重新检测或检查系统设置",
+            "通知发送" to "去系统设置允许发送通知",
+            "监听连接" to "尝试重连监听",
+            "系统预静音" to "当前设备或系统暂不支持",
+            "代理提醒" to if (healthState.notificationPostingGranted) {
+                "检查系统通知设置中的代理提醒通道"
+            } else {
+                "需先开启通知发送权限"
+            },
+        )
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)

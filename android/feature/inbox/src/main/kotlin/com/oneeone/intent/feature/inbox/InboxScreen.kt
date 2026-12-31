@@ -752,7 +752,10 @@ private fun InboxCard(record: NotificationRecord, onClick: () -> Unit) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Pill(text = actionLabel(action), color = color)
                         Spacer(Modifier.width(8.dp))
                         Text(

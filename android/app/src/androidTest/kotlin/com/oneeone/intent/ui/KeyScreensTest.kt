@@ -2,6 +2,7 @@ package com.oneeone.intent.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -425,15 +426,17 @@ class KeyScreensTest {
     )
 
     @Test
-    fun login_empty_form_disables_code_request_and_submit() {
+    fun login_empty_form_blocks_requests_and_shows_validation() {
+        var requested = 0
+        var submitted = 0
         rule.setContent {
             IntentTheme {
                 LoginScreen(
                     codeRequest = CodeRequestState(),
                     loginError = null,
-                    onRequestCode = {},
+                    onRequestCode = { requested += 1 },
                     onClearError = {},
-                    onSubmit = { _, _ -> },
+                    onSubmit = { _, _ -> submitted += 1 },
                     onBack = {},
                     onOpenPrivacy = {},
                 )
@@ -441,7 +444,10 @@ class KeyScreensTest {
         }
         rule.onNodeWithText("获取验证码").assertIsNotEnabled()
         // 页面标题与按钮都叫「登录」，取最后一个（按钮）
-        rule.onAllNodesWithText("登录").onLast().assertIsNotEnabled()
+        rule.onAllNodesWithText("登录").onLast().assertIsEnabled().performClick()
+        rule.onNodeWithText("手机号需要 11 位").assertIsDisplayed()
+        assertEquals(0, requested)
+        assertEquals(0, submitted)
     }
 
     private fun sampleRecord(title: String): NotificationRecord = NotificationRecord(

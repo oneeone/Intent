@@ -29,7 +29,17 @@ data class CloudClassification(
 
 sealed interface CloudResult<out T> {
     data class Success<T>(val value: T, val requestId: String) : CloudResult<T>
-    data class Failure(val code: String, val recoverable: Boolean) : CloudResult<Nothing>
+    /**
+     * [requestId] and [retryAfterSeconds] are optional transport metadata. Retry-After is exposed
+     * as delta seconds only when the server supplied a valid non-negative integer; scheduling a
+     * retry remains the caller's decision.
+     */
+    data class Failure(
+        val code: String,
+        val recoverable: Boolean,
+        val requestId: String? = null,
+        val retryAfterSeconds: Long? = null,
+    ) : CloudResult<Nothing>
 }
 
 /**

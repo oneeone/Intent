@@ -128,7 +128,7 @@ class KeyScreensTest {
         rule.onNodeWithText("规则命中错了").performClick()
         rule.onNodeWithText("记录这次纠正").performClick()
         rule.onNodeWithText("已记录，下次会更准").assertIsDisplayed()
-        rule.onNodeWithText("新建一条规则", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("新建一条规则", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test

@@ -7,7 +7,13 @@
     "risk": "HIGH",
     "confidence": "HIGH",
     "suggestedAction": "PROTECT",
-    "reasonCode": "OTP_PROTECTED"
+    "reasonCode": "OTP_PROTECTED",
+    "modelProfile": {
+      "provider": "mock",
+      "modelId": "intent-mock-1",
+      "promptVersion": "prompt-v1",
+      "schemaVersion": "1.0"
+    }
   },
   "retryable": false,
   "schemaVersion": "1.0"

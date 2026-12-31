@@ -2,6 +2,7 @@ package com.oneeone.intent.web;
 
 import com.oneeone.intent.api.ApiResponse;
 import com.oneeone.intent.api.ErrorCode;
+import com.oneeone.intent.gateway.ModelGatewayException;
 import com.oneeone.intent.user.InvalidCredentialsException;
 import com.oneeone.intent.user.UserAlreadyExistsException;
 import org.slf4j.Logger;
@@ -54,9 +55,25 @@ public class GlobalExceptionHandler {
         return build(ErrorCode.INVALID_CREDENTIALS, exception.getMessage(), null);
     }
 
+    @ExceptionHandler(ModelGatewayException.class)
+    public ResponseEntity<ApiResponse<Void>> modelGateway(ModelGatewayException exception) {
+        log.warn("模型网关异常 requestId={} code={}", MDC.get("requestId"), exception.getErrorCode());
+        // 供应商异常可能包含输入正文，只返回错误码对应的固定文案。
+        return build(exception.getErrorCode(), null, null);
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> rateLimited(RateLimitExceededException exception) {
+        log.warn("请求被限流 requestId={}", MDC.get("requestId"));
+        ErrorCode code = ErrorCode.RATE_LIMITED;
+        return ResponseEntity.status(code.getHttpStatus())
+                .header("Retry-After", Long.toString(exception.retryAfterSeconds()))
+                .body(ApiResponse.error(code, MDC.get("requestId"), exception.getMessage(), null));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> unexpected(Exception exception) {
-        log.error("未预期异常 requestId={}", MDC.get("requestId"), exception);
+        log.error("未预期异常 requestId={} type={}", MDC.get("requestId"), exception.getClass().getName());
         return build(ErrorCode.INTERNAL_ERROR, null, null);
     }
 

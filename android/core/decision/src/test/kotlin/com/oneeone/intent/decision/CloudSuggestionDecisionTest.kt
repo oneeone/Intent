@@ -12,6 +12,7 @@ import com.oneeone.intent.model.RuleDraft
 import com.oneeone.intent.model.RuleExceptions
 import com.oneeone.intent.model.SensitiveSignal
 import com.oneeone.intent.model.TimeWindow
+import com.oneeone.intent.rule.RuleEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -23,9 +24,12 @@ import org.junit.Test
  */
 class CloudSuggestionDecisionTest {
 
+    private val fixedNow = 1_764_600_000_000L
+    // RuleEngine reports the local decision latency from its clock. Freeze that clock too, so
+    // the "cloud failure keeps local latency untouched" assertion cannot observe real elapsed ms.
     private val service = CloudSuggestionDecision(
-        localDecision = LocalDecisionService(),
-        clock = { 1_764_600_000_000 },
+        localDecision = LocalDecisionService(ruleEngine = RuleEngine(clock = { fixedNow })),
+        clock = { fixedNow },
     )
 
     private fun envelope(

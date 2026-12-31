@@ -26,19 +26,35 @@ management:
 
 intent:
   mock-mode: ${INTENT_MOCK_MODE:true}
-  model-timeout-ms: ${INTENT_MODEL_TIMEOUT_MS:1500}
+  model:
+    # 单次模型调用的硬性时间预算，超时返回 MODEL_TIMEOUT。
+    timeout-ms: ${INTENT_MODEL_TIMEOUT_MS:1500}
+    # 连续模型失败达到该阈值后开启熔断，冷却期内直接返回 SERVICE_UNAVAILABLE。
+    circuit-breaker-failure-threshold: ${INTENT_MODEL_CIRCUIT_FAILURE_THRESHOLD:3}
+    circuit-breaker-cooldown-ms: ${INTENT_MODEL_CIRCUIT_COOLDOWN_MS:30000}
+    # 确定性输出的进程内缓存，减少重复模型调用。
+    cache-enabled: ${INTENT_MODEL_CACHE_ENABLED:true}
+    cache-ttl-ms: ${INTENT_MODEL_CACHE_TTL_MS:60000}
+    cache-max-entries: ${INTENT_MODEL_CACHE_MAX_ENTRIES:256}
+  # 编译与分类各自使用一个进程内令牌桶，以下参数对每个桶单独生效。
+  rate-limit:
+    capacity: ${INTENT_RATE_LIMIT_CAPACITY:10}
+    refill-per-second: ${INTENT_RATE_LIMIT_REFILL_PER_SECOND:2}
 
+# 基础配置不提供 JWT 密钥与演示账号：未显式配置时启动失败（fail closed），
+# 避免任何部署漏配环境变量就使用公开占位密钥或 admin/admin123 之类的演示账号。
+# 本地开发请启用 dev profile（application-dev.yml），生产请启用 prod profile（application-prod.yml）。
 app:
   jwt:
-    secret: ${JWT_SECRET:change-me-this-is-a-development-only-secret-key-please-rotate-123456}
+    secret: ${JWT_SECRET:}
     expiration-ms: ${JWT_EXPIRATION_MS:3600000}
   bootstrap:
     admin:
-      username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
-      password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}
+      username: ${BOOTSTRAP_ADMIN_USERNAME:}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
     demo:
-      username: ${BOOTSTRAP_DEMO_USERNAME:user}
-      password: ${BOOTSTRAP_DEMO_PASSWORD:user123}
+      username: ${BOOTSTRAP_DEMO_USERNAME:}
+      password: ${BOOTSTRAP_DEMO_PASSWORD:}
 
 logging:
   pattern:

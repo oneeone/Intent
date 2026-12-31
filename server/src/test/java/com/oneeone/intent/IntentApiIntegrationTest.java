@@ -6,6 +6,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 class IntentApiIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
@@ -69,6 +71,8 @@ class IntentApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.data.draft.requiresConfirmation").value(true))
                 .andExpect(jsonPath("$.data.draft.action").value("ALERT"))
+                .andExpect(jsonPath("$.data.draft.timeWindow").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.draft.exceptions").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.draft.categories[0]").value("OTP"))
                 .andExpect(jsonPath("$.data.draft.keywords[0]").value("验证码"));
     }

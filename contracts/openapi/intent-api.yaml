@@ -29,9 +29,22 @@ info:
     | INTERNAL_ERROR | 服务内部错误 | 提示稍后再试 |
 
     说明：`/api/v1/rules/explain` 与 `/api/v1/model-health` 为后续接入真实模型时新增的接口，本版本尚未实现。
+
+    鉴权说明：`/api/v1/health`、`/api/v1/auth/register`、`/api/v1/auth/login` 为公开接口；
+    其余接口必须携带 `Authorization: Bearer <token>`。缺失、过期或签名无效的令牌返回 401
+    `UNAUTHORIZED`，已认证但角色不足返回 403 `FORBIDDEN`。
 servers:
   - url: http://localhost:8080
     description: 本地开发
+tags:
+  - name: health
+    description: 服务健康检查
+  - name: auth
+    description: 注册、登录与管理员用户列表
+  - name: rules
+    description: 规则编译
+  - name: notifications
+    description: 通知分类
 security:
   - bearerAuth: []
 paths:
@@ -39,6 +52,7 @@ paths:
     get:
       operationId: getHealth
       summary: 获取服务健康状态
+      tags: [health]
       security: []
       responses:
         "200":
@@ -51,6 +65,7 @@ paths:
     post:
       operationId: compileRule
       summary: 将自然语言编译为待确认的规则草案
+      tags: [rules]
       description: 返回规则草案，不会直接保存或执行。
       parameters:
         - $ref: "#/components/parameters/RequestId"
@@ -71,10 +86,19 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/ModelOutputInvalid"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "504":
+          $ref: "#/components/responses/ModelTimeout"
   /api/v1/notifications/classify:
     post:
       operationId: classifyNotification
       summary: 对脱敏后的疑难通知给出分类建议
+      tags: [notifications]
       description: 输入必须已在端侧脱敏；服务端只返回受约束的分类候选。
       parameters:
         - $ref: "#/components/parameters/RequestId"
@@ -95,10 +119,19 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/ModelOutputInvalid"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "504":
+          $ref: "#/components/responses/ModelTimeout"
   /api/v1/auth/register:
     post:
       operationId: register
       summary: 注册新用户
+      tags: [auth]
       security: []
       requestBody:
         required: true
@@ -121,6 +154,7 @@ paths:
     post:
       operationId: login
       summary: 登录
+      tags: [auth]
       security: []
       requestBody:
         required: true
@@ -138,7 +172,7 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/InvalidCredentials"
   /api/v1/auth/code:
     post:
       operationId: requestLoginCode
@@ -201,6 +235,7 @@ paths:
     get:
       operationId: listUsers
       summary: 列出全部用户（仅管理员）
+      tags: [auth]
       responses:
         "200":
           description: 用户列表
@@ -223,11 +258,65 @@ components:
       name: X-Request-Id
       in: header
       required: false
-      description: 客户端生成的请求标识；服务端全链路回传，禁止包含个人信息。
+      description: 使用 1 至 64 位英文字母、数字、点、下划线或连字符。缺失或不合规时服务端生成 UUID。禁止包含个人信息。
       schema:
         type: string
         maxLength: 64
   responses:
+    RateLimited:
+      description: RATE_LIMITED，按 Retry-After 等待，分类请求回退本地。
+      headers:
+        Retry-After:
+          description: 再次尝试前至少等待的秒数
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: RATE_LIMITED
+            message: 请求过于频繁，请按 Retry-After 重试
+            requestId: demo-429
+            retryable: true
+            schemaVersion: "1.0"
+    ModelOutputInvalid:
+      description: MODEL_OUTPUT_INVALID，丢弃非法结果。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: MODEL_OUTPUT_INVALID
+            message: 模型输出不符合约束
+            requestId: demo-502
+            retryable: true
+            schemaVersion: "1.0"
+    ServiceUnavailable:
+      description: SERVICE_UNAVAILABLE，模型不可用或已熔断。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: SERVICE_UNAVAILABLE
+            message: 依赖服务不可用
+            requestId: demo-503
+            retryable: true
+            schemaVersion: "1.0"
+    ModelTimeout:
+      description: MODEL_TIMEOUT，编译保留输入，分类回退本地。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          example:
+            code: MODEL_TIMEOUT
+            message: 模型未在预算时间内返回
+            requestId: demo-504
+            retryable: true
+            schemaVersion: "1.0"
     BadRequest:
       description: 请求无效
       content:
@@ -235,23 +324,68 @@ components:
           schema:
             $ref: "#/components/schemas/ApiError"
     Unauthorized:
-      description: 鉴权缺失或令牌失效
+      description: "鉴权缺失、令牌过期或签名无效；响应头返回 `WWW-Authenticate: Bearer`。"
+      headers:
+        WWW-Authenticate:
+          description: 认证方案。
+          schema:
+            type: string
+            example: Bearer
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+          examples:
+            missingOrInvalidToken:
+              summary: 未携带令牌、令牌过期或签名无效
+              value:
+                code: UNAUTHORIZED
+                message: 未认证或令牌无效，请先登录
+                requestId: req-demo-401
+                retryable: false
+                schemaVersion: "1.0"
+    InvalidCredentials:
+      description: 用户名或密码错误；客户端应提示用户且不自动重试。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+          examples:
+            wrongPassword:
+              value:
+                code: INVALID_CREDENTIALS
+                message: 用户名或密码错误
+                requestId: req-demo-401-cred
+                retryable: false
+                schemaVersion: "1.0"
     Forbidden:
-      description: 无权限访问
+      description: 已认证但角色不足（如非管理员访问用户列表）。
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+          examples:
+            roleNotAllowed:
+              value:
+                code: FORBIDDEN
+                message: 没有权限访问该资源
+                requestId: req-demo-403
+                retryable: false
+                schemaVersion: "1.0"
     Conflict:
-      description: 资源冲突（如用户名已存在）
+      description: 资源冲突（如用户名已存在）。
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiError"
+          examples:
+            usernameTaken:
+              value:
+                code: USER_ALREADY_EXISTS
+                message: 用户名已存在
+                requestId: req-demo-409
+                retryable: false
+                schemaVersion: "1.0"
   schemas:
     EnvelopeBase:
       type: object
@@ -361,6 +495,8 @@ components:
           type: array
           items:
             type: string
+        modelProfile:
+          $ref: "#/components/schemas/ModelProfile"
     RuleDraft:
       type: object
       required: [name, action, priority, confidence, requiresConfirmation]
@@ -392,6 +528,48 @@ components:
           $ref: "#/components/schemas/ConfidenceLevel"
         requiresConfirmation:
           type: boolean
+        timeWindow:
+          $ref: "#/components/schemas/TimeWindow"
+        exceptions:
+          $ref: "#/components/schemas/RuleExceptions"
+    TimeWindow:
+      type: object
+      required: [startMinute, endMinute]
+      properties:
+        startMinute:
+          type: integer
+          minimum: 0
+          maximum: 1439
+        endMinute:
+          type: integer
+          minimum: 0
+          maximum: 1439
+        days:
+          type: array
+          description: 生效的星期集合，空数组表示每天。
+          items:
+            type: string
+            enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+    RuleExceptions:
+      type: object
+      description: 排除条件，命中任一项时该规则不生效。
+      properties:
+        packageNames:
+          type: array
+          items:
+            type: string
+        keywords:
+          type: array
+          items:
+            type: string
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationCategory"
+        titleKeywords:
+          type: array
+          items:
+            type: string
     ClassifyNotificationRequest:
       type: object
       required: [eventId, packageName]
@@ -436,6 +614,8 @@ components:
         reasonCode:
           type: string
           enum: [OTP_PROTECTED, FINANCE_PROTECTED, HUMAN_MESSAGE, LOGISTICS, PROMOTION, UNKNOWN_PROTECTED]
+        modelProfile:
+          $ref: "#/components/schemas/ModelProfile"
     RegisterRequest:
       type: object
       required: [username, password]
@@ -532,3 +712,24 @@ components:
     ConfidenceLevel:
       type: string
       enum: [LOW, MEDIUM, HIGH]
+    ModelProfile:
+      type: object
+      description: 模型调用的版本元数据，用于问题复现与回归定位。
+      required: [provider, modelId, promptVersion, schemaVersion]
+      properties:
+        provider:
+          type: string
+          description: 模型供应商标识。
+          example: mock
+        modelId:
+          type: string
+          description: 具体模型标识。
+          example: intent-mock-1
+        promptVersion:
+          type: string
+          description: 提示模板版本。
+          example: prompt-v1
+        schemaVersion:
+          type: string
+          description: 输出契约 Schema 版本。
+          example: "1.0"

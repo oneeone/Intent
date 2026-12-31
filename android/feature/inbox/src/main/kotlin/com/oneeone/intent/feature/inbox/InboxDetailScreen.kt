@@ -87,6 +87,11 @@ fun InboxDetailScreen(
     onOpenRuleEdit: (String) -> Unit = {},
     onCreateRule: (String) -> Unit = {},
     proxyAlertStatus: String? = null,
+    /** 这条历史结果的代理提醒失败原因是「通知发送权限不可用」。 */
+    postingPermissionUnavailable: Boolean = false,
+    /** 用户从系统设置返回后，通知发送权限当前是否已经恢复。 */
+    postingPermissionNowGranted: Boolean = false,
+    onOpenPostingSettings: (() -> Unit)? = null,
 ) {
     var correctedNow by remember(corrected) { mutableStateOf(corrected) }
     // 刚提交的纠正动作，用来生成规则建议（页面重进后就靠 corrected 标记）
@@ -163,7 +168,168 @@ fun InboxDetailScreen(
         ) {
             Spacer(Modifier.height(6.dp))
 
-            // 通知本体
+            // 处理结果放在首屏最上面：先看结论和执行结果，再看原因，最后才是通知原文
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(color.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(44.dp).background(color, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Notifications,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            actionLabel(decision.action),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = color,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            conclusionText(decision.action),
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+                if (proxyAlertStatus != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CardBg.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text("代理提醒：$proxyAlertStatus", fontSize = 12.sp, color = TextPrimary)
+                    }
+                }
+                if (postingPermissionUnavailable) {
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFE8642F).copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0xFFE8642F).copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                    ) {
+                        if (postingPermissionNowGranted) {
+                            Text(
+                                "通知发送权限已恢复；这条历史结果会保留，新通知会按最新权限处理。",
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = TextPrimary,
+                            )
+                        } else {
+                            Text(
+                                "下一步：开启通知发送权限，返回后仍会保留这条历史结果。",
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = TextPrimary,
+                            )
+                            if (onOpenPostingSettings != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Button(
+                                    onClick = onOpenPostingSettings,
+                                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFE8642F),
+                                        contentColor = Color.White,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("去开启通知发送", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 为什么是这个结果：首屏直接给一句原因，点开才看命中规则与依据
+            var reasonOpen by remember { mutableStateOf(false) }
+            val reasonSentence = explanationSentence(
+                app = appLabel(envelope.packageName),
+                ruleName = ruleName,
+                action = decision.action,
+                source = decision.source,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CardBg)
+                    .border(1.dp, DividerSoft, RoundedCornerShape(20.dp))
+                    .clickable { reasonOpen = !reasonOpen }
+                    .padding(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("处理原因", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (reasonOpen) "收起" else "看完整依据",
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        if (reasonOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (reasonOpen) "收起" else "展开",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = reasonSentence,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = TextPrimary,
+                )
+                if (reasonOpen) {
+                    Spacer(Modifier.height(12.dp))
+                    DetailRow(
+                        label = "命中规则",
+                        value = ruleName ?: if (decision.matchedRuleId != null) {
+                            "规则已删除，保留当时的判断结果"
+                        } else {
+                            "没有命中具体规则，按默认策略处理"
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    DetailRow(label = "判断来源", value = sourceSentence(decision.source))
+                    Spacer(Modifier.height(8.dp))
+                    DetailRow(label = "置信等级", value = confidenceSentence(decision.confidence))
+                    Spacer(Modifier.height(8.dp))
+                    DetailRow(label = "风险", value = riskSentence(decision.risk))
+                    Spacer(Modifier.height(8.dp))
+                    DetailRow(
+                        label = "依据",
+                        value = when {
+                            ruleName != null -> "按「$ruleName」的应用、关键词与优先级条件逐项匹配"
+                            decision.matchedRuleId != null -> "规则已删除，保留当时的匹配条件与结果"
+                            decision.reasonCode.startsWith("LOCAL_RULE") -> "按启用规则的应用、关键词与优先级条件逐项匹配"
+                            else -> "按安全策略与默认策略的应用类别、字段完整性和风险等级判断"
+                        },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 通知本体：放在结论和原因之后，避免首屏被原文占满
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -210,112 +376,6 @@ fun InboxDetailScreen(
                 if (envelope.content.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(envelope.content, fontSize = 13.sp, color = TextSecondary, lineHeight = 20.sp)
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // 处理结果：只说结论
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(color.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier.size(44.dp).background(color, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.Notifications,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        actionLabel(decision.action),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = color,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        conclusionText(decision.action),
-                        fontSize = 12.sp,
-                        color = TextSecondary,
-                    )
-                    if (proxyAlertStatus != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("代理提醒：$proxyAlertStatus", fontSize = 12.sp, color = TextPrimary)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // 为什么是这个结果：外面只留一句原因，点开才看命中规则与依据
-            var reasonOpen by remember { mutableStateOf(false) }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(CardBg)
-                    .border(1.dp, DividerSoft, RoundedCornerShape(20.dp))
-                    .clickable { reasonOpen = !reasonOpen }
-                    .padding(18.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("处理原因", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                    Spacer(Modifier.weight(1f))
-                    Icon(
-                        if (reasonOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                        contentDescription = if (reasonOpen) "收起" else "展开",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                if (reasonOpen) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = explanationSentence(
-                            app = appLabel(envelope.packageName),
-                            ruleName = ruleName,
-                            action = decision.action,
-                            source = decision.source,
-                        ),
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        color = TextPrimary,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    DetailRow(
-                        label = "命中规则",
-                        value = ruleName ?: if (decision.matchedRuleId != null) {
-                            "规则已删除，保留当时的判断结果"
-                        } else {
-                            "没有命中具体规则，按默认策略处理"
-                        },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    DetailRow(label = "判断来源", value = sourceSentence(decision.source))
-                    Spacer(Modifier.height(8.dp))
-                    DetailRow(label = "置信等级", value = confidenceSentence(decision.confidence))
-                    Spacer(Modifier.height(8.dp))
-                    DetailRow(label = "风险", value = riskSentence(decision.risk))
-                    Spacer(Modifier.height(8.dp))
-                    DetailRow(
-                        label = "依据",
-                        value = when {
-                            ruleName != null -> "按「$ruleName」的应用、关键词与优先级条件逐项匹配"
-                            decision.matchedRuleId != null -> "规则已删除，保留当时的匹配条件与结果"
-                            decision.reasonCode.startsWith("LOCAL_RULE") -> "按启用规则的应用、关键词与优先级条件逐项匹配"
-                            else -> "按安全策略与默认策略的应用类别、字段完整性和风险等级判断"
-                        },
-                    )
                 }
             }
 

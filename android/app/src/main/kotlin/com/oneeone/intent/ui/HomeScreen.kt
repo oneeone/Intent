@@ -73,6 +73,7 @@ fun HomeScreen(
     onAnchor: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
 ) {
     val state = resolveRunState(healthState, accessGranted)
+    val nextStep = homeNextStep(healthState, accessGranted, state)
     val protectedCount = records.count { it.decision.action == DecisionAction.PROTECT }
     val silentCount = records.count {
         it.decision.action == DecisionAction.SILENCE || it.decision.action == DecisionAction.ARCHIVE
@@ -92,6 +93,7 @@ fun HomeScreen(
         item {
             StatusCard(
                 state = state,
+                nextStep = nextStep,
                 handled = handledToday,
                 onToggle = onToggleProtection,
                 onOpenPermission = onOpenPermission,
@@ -191,6 +193,7 @@ private fun GreetingHeader() {
 @Composable
 private fun StatusCard(
     state: AppRunState,
+    nextStep: String,
     handled: Int,
     onToggle: () -> Unit,
     onOpenPermission: () -> Unit,
@@ -275,7 +278,37 @@ private fun StatusCard(
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = nextStep,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = Color.White.copy(alpha = 0.94f),
+                    modifier = Modifier.weight(1f),
+                )
+                if (state == AppRunState.DEGRADED) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "去运行状态",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .clickable(onClick = onOpenHealth)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -404,6 +437,32 @@ private fun RecordRow(
             Spacer(Modifier.width(10.dp))
             Pill(text = actionLabel(action), color = color)
         }
+    }
+}
+
+/**
+ * 首页状态卡的第二行：告诉用户现在最该做的一件事。
+ * 只提示下一步，不改变原有主按钮的去向，避免把「关闭保护」挤掉。
+ */
+private fun homeNextStep(health: HealthState, accessGranted: Boolean, state: AppRunState): String {
+    val missing = buildList {
+        if (!accessGranted) add("通知访问")
+        if (!health.listenerConnected) add("监听连接")
+        if (!health.notificationPostingGranted) add("通知发送")
+        if (!health.policyAccessGranted) add("免打扰策略")
+        if (!health.proxyAlertAvailable) add("代理提醒")
+        if (!health.preSilenceAvailable) add("系统预静音")
+    }
+    return when (state) {
+        AppRunState.UNCONFIGURED -> "下一步 · 去系统设置开启通知访问权限"
+        AppRunState.DANGER_PAUSED -> "下一步 · 查看原因并重新连接监听"
+        AppRunState.READY_PAUSED -> "下一步 · 开启保护，开始收纳通知"
+        AppRunState.DEGRADED -> if (missing.isEmpty()) {
+            "下一步 · 查看运行状态"
+        } else {
+            "下一步 · 补齐不可用能力：${missing.joinToString("、")}"
+        }
+        AppRunState.RUNNING -> "下一步 · 全部能力可用，保持保护开启即可"
     }
 }
 

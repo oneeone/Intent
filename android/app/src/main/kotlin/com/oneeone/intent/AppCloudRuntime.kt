@@ -44,9 +44,11 @@ internal class AppCloudRuntime(val httpEnabled: Boolean, val baseUrl: String) {
 
     suspend fun connect(username: String, password: String, register: Boolean): CloudConnectionState {
         check(httpEnabled)
-        val attempt = generation.incrementAndGet()
-        synchronized(sessions) { sessions.clear() }
-        mutableState.value = CloudConnectionState(message = "正在连接测试服务")
+        val attempt = synchronized(sessions) {
+            sessions.clear()
+            mutableState.value = CloudConnectionState(message = "正在连接测试服务")
+            generation.incrementAndGet()
+        }
         val result = HttpDemoAuthClient(baseUrl).connect(username, password, register)
         synchronized(sessions) {
             if (attempt != generation.get()) return mutableState.value
@@ -69,8 +71,10 @@ internal class AppCloudRuntime(val httpEnabled: Boolean, val baseUrl: String) {
     }
 
     fun disconnect() {
-        generation.incrementAndGet()
-        (gateway as? SessionCloudGateway)?.invalidate()
-        mutableState.value = CloudConnectionState()
+        synchronized(sessions) {
+            generation.incrementAndGet()
+            (gateway as? SessionCloudGateway)?.invalidate()
+            mutableState.value = CloudConnectionState()
+        }
     }
 }

@@ -90,6 +90,22 @@ class SessionCloudGatewayTest {
             (gateway.loginWithCode("13800000000", "123456") as CloudResult.Failure).code)
     }
 
+    @Test fun expiredSnapshotCannotInvalidateANewerConnection() = runBlocking {
+        val expired = session("expired", 999)
+        val newer = session("newer")
+        var reads = 0
+        var invalidated = 0
+        val switchingStore = object : com.oneeone.intent.network.AuthTokenStore {
+            override fun current() = if (reads++ == 0) expired else newer
+            override fun clear() { fail("The newer session must be retained") }
+            override fun save(session: AuthSession) = Unit
+        }
+        val gateway = SessionCloudGateway(switchingStore, { error("Must not contact server") },
+            clock = { 1_000 }, onInvalidated = { invalidated += 1 })
+        assertEquals("AUTH_REQUIRED", (gateway.compileRule("test") as CloudResult.Failure).code)
+        assertEquals(0, invalidated)
+    }
+
     private fun envelope() = NotificationEnvelope(
         eventId = "fixture-event", notificationKey = "fixture-key", packageName = "fixture.app",
         title = "fixture", content = "fixture", postedAtEpochMillis = 1,

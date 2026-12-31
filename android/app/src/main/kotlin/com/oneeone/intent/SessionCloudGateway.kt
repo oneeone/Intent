@@ -16,8 +16,10 @@ internal class SessionCloudGateway(
     private val onCall: (String, CloudResult<*>) -> Unit = { _, _ -> },
 ) : CloudGateway {
     fun invalidate() {
-        synchronized(sessions) { sessions.clear() }
-        onInvalidated()
+        synchronized(sessions) {
+            sessions.clear()
+            onInvalidated()
+        }
     }
 
     override suspend fun compileRule(text: String, locale: String): CloudResult<RuleDraft> =
@@ -30,8 +32,12 @@ internal class SessionCloudGateway(
         val snapshot = synchronized(sessions) { sessions.current() }
         if (snapshot == null || snapshot.isExpired(clock())) {
             if (snapshot != null) {
-                synchronized(sessions) { if (sessions.current() === snapshot) sessions.clear() }
-                onInvalidated()
+                synchronized(sessions) {
+                    if (sessions.current() === snapshot) {
+                        sessions.clear()
+                        onInvalidated()
+                    }
+                }
             }
             return CloudResult.Failure("AUTH_REQUIRED", true).also { onCall(operation, it) }
         }

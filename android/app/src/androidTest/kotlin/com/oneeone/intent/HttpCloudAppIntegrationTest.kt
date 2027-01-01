@@ -142,10 +142,15 @@ class HttpCloudAppIntegrationTest {
                 waitRecord("http-rate-second")
                 assertEquals(DecisionAction.PROTECT, record("http-rate-second").decision.action)
                 assertTrue(runtime.calls.value.any { it.code == "RATE_LIMITED" && (it.retryAfterSeconds ?: 0) > 0 })
-                println("INTENT_HTTP_CLOUD compile=OK cloudOff=ZERO_CALLS offline=LOCAL_FALLBACK recovery=OK duplicate=UNCHANGED auth401=CLEARED unavailable503=FALLBACK rate429=RETRY_AFTER")
-                runtime.calls.value.forEach { c ->
-                    println("INTENT_HTTP_CALL operation=${c.operation} code=${c.code} requestId=${c.requestId ?: "none"}")
+                val evidence = buildString {
+                    appendLine("INTENT_HTTP_CLOUD compile=OK cloudOff=ZERO_CALLS offline=LOCAL_FALLBACK recovery=OK duplicate=UNCHANGED auth401=CLEARED unavailable503=FALLBACK rate429=RETRY_AFTER")
+                    runtime.calls.value.forEach { c ->
+                        appendLine("INTENT_HTTP_CALL operation=${c.operation} code=${c.code} requestId=${c.requestId ?: "none"}")
+                    }
                 }
+                instrumentation.sendStatus(0, android.os.Bundle().apply {
+                    putString("stream", "\n$evidence")
+                })
             }
         } finally {
             runtime.disconnect()

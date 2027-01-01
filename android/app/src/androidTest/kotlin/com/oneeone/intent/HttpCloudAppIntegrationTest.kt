@@ -51,6 +51,10 @@ class HttpCloudAppIntegrationTest {
                 compose.waitUntil(20_000) { NotificationEventBus.connectionState.value }
                 compose.onNodeWithText("开启保护").performClick()
                 val vm = app.mainViewModel()
+                compose.waitUntil(20_000) {
+                    context.getSharedPreferences("intent_user", android.content.Context.MODE_PRIVATE)
+                        .getBoolean("protection", false) && vm.healthState.value.listenerConnected
+                }
                 // The page callback and listener both receive the Application's production assembly.
                 compose.runOnIdle { vm.setCloudAi(false) }
                 val off = callCount()
@@ -167,10 +171,18 @@ class HttpCloudAppIntegrationTest {
         error("Host phase did not arrive")
     }
     private fun post(tag: String, content: String) {
-        shell("cmd notification post -t '$tag' '$tag' '$content'")
+        val output = shell("cmd notification post -t '$tag' '$tag' '$content'")
+        assertTrue(output, output.contains("posting:"))
     }
     private fun shell(command: String): String {
-        val fd = instrumentation.uiAutomation.executeShellCommand(command)
-        return ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() }
+        // UiAutomation does not interpret quotes or redirection in a direct command.
+        val (stdout, stdin) = instrumentation.uiAutomation.executeShellCommandRw("sh")
+        return ParcelFileDescriptor.AutoCloseInputStream(stdout).bufferedReader().use { input ->
+            ParcelFileDescriptor.AutoCloseOutputStream(stdin).bufferedWriter().use { output ->
+                output.write(command)
+                output.newLine()
+            }
+            input.readText()
+        }
     }
 }

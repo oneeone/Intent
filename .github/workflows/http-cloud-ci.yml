@@ -1,0 +1,110 @@
+name: Android HTTP Cloud CI
+
+on:
+  pull_request:
+    paths:
+      - "android/**"
+      - "server/**"
+      - "contracts/**"
+      - "scripts/verify_android_http_cloud.sh"
+      - ".github/workflows/http-cloud-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "server/**"
+      - "contracts/**"
+      - "scripts/verify_android_http_cloud.sh"
+      - ".github/workflows/http-cloud-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: server/pom.xml
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Check integration script syntax
+        run: bash -n scripts/verify_android_http_cloud.sh
+      - name: Install SDK 35
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Verify and build HTTP APKs
+        working-directory: android
+        run: ./gradlew :core:network:testDebugUnitTest :app:testHttpDebugUnitTest :app:lintHttpDebug :app:assembleHttpDebug :app:assembleHttpDebugAndroidTest -Pintent.testBuildType=httpDebug
+      - name: Build actual Spring local-demo service
+        working-directory: server
+        run: ./mvnw -B -Plocal-demo verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intent-http-debug-apk
+          path: android/app/build/outputs/apk/httpDebug/app-httpDebug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intent-http-debug-test-apk
+          path: android/app/build/outputs/apk/androidTest/httpDebug/app-httpDebug-androidTest.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intent-http-local-service
+          path: server/target/intent-local-demo.jar
+          if-no-files-found: error
+
+  http-emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: intent-http-debug-apk
+          path: verified
+      - uses: actions/download-artifact@v4
+        with:
+          name: intent-http-debug-test-apk
+          path: verified
+      - uses: actions/download-artifact@v4
+        with:
+          name: intent-http-local-service
+          path: verified
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run real HTTP integration on Android 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: bash scripts/verify_android_http_cloud.sh verified/app-httpDebug.apk verified/app-httpDebug-androidTest.apk verified/intent-local-demo.jar
+      - name: Upload HTTP evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: http-cloud-emulator-results
+          path: android/app/build/reports/http-cloud

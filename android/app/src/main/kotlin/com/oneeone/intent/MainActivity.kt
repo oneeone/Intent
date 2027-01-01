@@ -605,6 +605,11 @@ fun IntentApp(mainViewModel: MainViewModel = viewModel()) {
                 val digestEnabled by mainViewModel.dailyDigest.collectAsStateWithLifecycle()
                 val digestTime by mainViewModel.rememberTime.collectAsStateWithLifecycle()
                 SettingsScreen(
+                    onOpenCloudConnection = if (BuildConfig.HTTP_CLOUD_ENABLED) ({
+                        uiContext.startActivity(android.content.Intent().setClassName(
+                            uiContext.packageName, "com.oneeone.intent.HttpConnectionActivity",
+                        ))
+                    }) else null,
                     digestEnabled = digestEnabled,
                     digestTime = digestTime,
                     onDigestEnabledChange = mainViewModel::setDailyDigest,

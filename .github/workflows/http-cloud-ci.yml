@@ -37,6 +37,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: true
+      - name: Check integration script syntax
+        run: bash -n scripts/verify_android_http_cloud.sh
       - name: Install SDK 35
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)

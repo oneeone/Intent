@@ -19,4 +19,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.core)
+    // android.jar only exposes org.json stubs on the local JVM unit-test classpath.
+    testImplementation("org.json:json:20231013")
 }
